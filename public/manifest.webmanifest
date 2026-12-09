@@ -1,9 +1,9 @@
 {
-  "name": "WanderWorld — Luxury Travel, Curated",
+  "name": "WanderWorld — Travel Workspace",
   "short_name": "WanderWorld",
-  "description": "Discover breathtaking destinations, plan routes, calculate travel costs, and explore 195 countries.",
-  "start_url": "./",
-  "scope": "./",
+  "description": "WanderWorld travel web app: plan routes, calculate trip costs, manage trips, and explore 195 countries.",
+  "start_url": "/wanderworldz/admin",
+  "scope": "/wanderworldz/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0f192d",
@@ -11,25 +11,25 @@
   "categories": ["travel", "lifestyle"],
   "icons": [
     {
-      "src": "icons/icon-192.png",
+      "src": "/wanderworldz/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icons/icon-512.png",
+      "src": "/wanderworldz/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icons/icon-maskable-512.png",
+      "src": "/wanderworldz/icons/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "icons/icon.svg",
+      "src": "/wanderworldz/icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  ClientOnly,
   Outlet,
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -134,6 +136,8 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isAdminApp = pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/wanderworldz/admin");
 
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
@@ -151,7 +155,7 @@ function RootComponent() {
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
           <Outlet />
           <FavouritesDrawer />
-          <WhatsAppButton />
+          <ClientOnly>{!isAdminApp && <WhatsAppButton />}</ClientOnly>
           <Toaster position="bottom-left" richColors />
         </TravelStateProvider>
       </CurrencyProvider>

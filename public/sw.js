@@ -1,7 +1,8 @@
-const CACHE_VERSION = "wanderworld-pwa-v1";
+const CACHE_VERSION = "wanderworld-pwa-v2";
 const PRECACHE_PATHS = [
   "./",
   "./index.html",
+  "./admin",
   "./admin/",
   "./404.html",
   "./manifest.webmanifest",

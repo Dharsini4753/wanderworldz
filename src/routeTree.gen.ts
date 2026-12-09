@@ -10,24 +10,20 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as ExploreRouteImport } from './routes/explore'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as PlanRouteImport } from './routes/plan'
 import { Route as ReviewsRouteImport } from './routes/reviews'
 import { Route as TripsRouteImport } from './routes/trips'
+import { Route as AdminIndexRouteImport } from './routes/admin.index'
+import { Route as AdminSplatRouteImport } from './routes/admin.$'
 import { Route as DestinationsIndexRouteImport } from './routes/destinations.index'
 import { Route as DestinationsIdRouteImport } from './routes/destinations.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AdminRoute = AdminRouteImport.update({
-  id: '/admin',
-  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContactRoute = ContactRouteImport.update({
@@ -60,6 +56,16 @@ const TripsRoute = TripsRouteImport.update({
   path: '/trips',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/admin/',
+  path: '/admin/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminSplatRoute = AdminSplatRouteImport.update({
+  id: '/admin/$',
+  path: '/admin/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DestinationsIndexRoute = DestinationsIndexRouteImport.update({
   id: '/destinations/',
   path: '/destinations/',
@@ -73,90 +79,97 @@ const DestinationsIdRoute = DestinationsIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
   '/contact': typeof ContactRoute
   '/explore': typeof ExploreRoute
   '/help': typeof HelpRoute
   '/plan': typeof PlanRoute
   '/reviews': typeof ReviewsRoute
   '/trips': typeof TripsRoute
+  '/admin/$': typeof AdminSplatRoute
   '/destinations/$id': typeof DestinationsIdRoute
+  '/admin/': typeof AdminIndexRoute
   '/destinations/': typeof DestinationsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
   '/contact': typeof ContactRoute
   '/explore': typeof ExploreRoute
   '/help': typeof HelpRoute
   '/plan': typeof PlanRoute
   '/reviews': typeof ReviewsRoute
   '/trips': typeof TripsRoute
+  '/admin/$': typeof AdminSplatRoute
   '/destinations/$id': typeof DestinationsIdRoute
+  '/admin': typeof AdminIndexRoute
   '/destinations': typeof DestinationsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
   '/contact': typeof ContactRoute
   '/explore': typeof ExploreRoute
   '/help': typeof HelpRoute
   '/plan': typeof PlanRoute
   '/reviews': typeof ReviewsRoute
   '/trips': typeof TripsRoute
+  '/admin/$': typeof AdminSplatRoute
   '/destinations/$id': typeof DestinationsIdRoute
+  '/admin/': typeof AdminIndexRoute
   '/destinations/': typeof DestinationsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/admin'
     | '/contact'
     | '/explore'
     | '/help'
     | '/plan'
     | '/reviews'
     | '/trips'
+    | '/admin/$'
     | '/destinations/$id'
+    | '/admin/'
     | '/destinations/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/admin'
     | '/contact'
     | '/explore'
     | '/help'
     | '/plan'
     | '/reviews'
     | '/trips'
+    | '/admin/$'
     | '/destinations/$id'
+    | '/admin'
     | '/destinations'
   id:
     | '__root__'
     | '/'
-    | '/admin'
     | '/contact'
     | '/explore'
     | '/help'
     | '/plan'
     | '/reviews'
     | '/trips'
+    | '/admin/$'
     | '/destinations/$id'
+    | '/admin/'
     | '/destinations/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AdminRoute: typeof AdminRoute
   ContactRoute: typeof ContactRoute
   ExploreRoute: typeof ExploreRoute
   HelpRoute: typeof HelpRoute
   PlanRoute: typeof PlanRoute
   ReviewsRoute: typeof ReviewsRoute
   TripsRoute: typeof TripsRoute
+  AdminSplatRoute: typeof AdminSplatRoute
   DestinationsIdRoute: typeof DestinationsIdRoute
+  AdminIndexRoute: typeof AdminIndexRoute
   DestinationsIndexRoute: typeof DestinationsIndexRoute
 }
 
@@ -167,13 +180,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/admin': {
-      id: '/admin'
-      path: '/admin'
-      fullPath: '/admin'
-      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contact': {
@@ -218,6 +224,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TripsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/': {
+      id: '/admin/'
+      path: '/admin'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/$': {
+      id: '/admin/$'
+      path: '/admin/$'
+      fullPath: '/admin/$'
+      preLoaderRoute: typeof AdminSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/destinations/': {
       id: '/destinations/'
       path: '/destinations'
@@ -237,14 +257,15 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AdminRoute: AdminRoute,
   ContactRoute: ContactRoute,
   ExploreRoute: ExploreRoute,
   HelpRoute: HelpRoute,
   PlanRoute: PlanRoute,
   ReviewsRoute: ReviewsRoute,
   TripsRoute: TripsRoute,
+  AdminSplatRoute: AdminSplatRoute,
   DestinationsIdRoute: DestinationsIdRoute,
+  AdminIndexRoute: AdminIndexRoute,
   DestinationsIndexRoute: DestinationsIndexRoute,
 }
 export const routeTree = rootRouteImport
