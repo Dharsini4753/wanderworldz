@@ -124,16 +124,26 @@ function Index() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className={`fixed inset-x-0 top-0 z-50 transition-all duration-500 ${scrolled ? "glass py-3" : "py-6"}`}>
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-6">
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-            className="flex items-center gap-2 font-display text-2xl text-hero-foreground transition hover:opacity-90"
-          >
-            <Compass className="h-7 w-7 text-accent" /> WanderWorld
-          </button>
-          <div className="hidden items-center gap-4 xl:gap-6 lg:flex">
+      <header className={`fixed inset-x-0 top-0 z-50 transition-all duration-500 ${scrolled ? "glass py-3" : "py-5 sm:py-6"}`}>
+        <nav className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 xl:gap-6">
+          {/* Left: Brand Logo + Currency Selector (separated from nav links & Contact) */}
+          <div className="flex shrink-0 items-center gap-3 sm:gap-4">
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              className="flex items-center gap-1.5 font-display text-lg text-hero-foreground transition hover:opacity-90 sm:gap-2 sm:text-2xl"
+            >
+              <Compass className="h-5 w-5 shrink-0 text-accent sm:h-7 sm:w-7" />
+              <span>WanderWorld</span>
+            </button>
+            <span className="hidden h-5 w-px bg-hero-foreground/20 xl:block" aria-hidden="true" />
+            <div className="hidden xl:block">
+              <CurrencySelect dark />
+            </div>
+          </div>
+
+          {/* Center: Main Navigation Links */}
+          <div className="hidden items-center gap-5 xl:flex 2xl:gap-7">
             {links.map(([label, to]) => (
               <Link
                 key={to}
@@ -145,63 +155,56 @@ function Index() {
               </Link>
             ))}
           </div>
-          <div className="hidden items-center gap-3 lg:flex">
-            <CurrencySelect dark />
+
+          {/* Right: Wishlist, CTA & Mobile Controls */}
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <div className="xl:hidden">
+              <CurrencySelect dark />
+            </div>
             <button
               type="button"
               onClick={() => setFavouritesOpen(true)}
               aria-label={`Open saved wishlist (${savedCount} saved)`}
-              className="flex items-center gap-1.5 rounded-full border border-hero-foreground/20 bg-hero-foreground/10 px-3 py-2 text-sm text-hero-foreground/90 transition hover:border-accent hover:text-accent"
+              className="flex shrink-0 items-center gap-1.5 rounded-full border border-hero-foreground/20 bg-hero-foreground/10 px-2.5 py-2 text-xs font-semibold text-hero-foreground/90 transition hover:border-accent hover:text-accent sm:px-3"
             >
-              <Heart className="h-4 w-4 text-accent" fill={savedCount > 0 ? "currentColor" : "none"} />
+              <Heart className="h-3.5 w-3.5 text-accent sm:h-4 sm:w-4" fill={savedCount > 0 ? "currentColor" : "none"} />
               <span>{savedCount}</span>
             </button>
             <Link
               to="/plan"
-              className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground shadow-glow transition hover:scale-105 active:scale-95"
+              className="hidden shrink-0 whitespace-nowrap rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground shadow-glow transition hover:scale-105 active:scale-95 sm:inline-flex"
             >
               Plan a trip
             </Link>
-          </div>
-          <div className="flex items-center gap-2 lg:hidden">
-            <button
-              type="button"
-              onClick={() => setFavouritesOpen(true)}
-              aria-label={`Open saved wishlist (${savedCount} saved)`}
-              className="flex items-center gap-1 rounded-full border border-hero-foreground/20 bg-hero-foreground/10 px-2.5 py-1.5 text-xs font-semibold text-hero-foreground"
-            >
-              <Heart className="h-3.5 w-3.5 text-accent" fill={savedCount > 0 ? "currentColor" : "none"} />
-              <span>{savedCount}</span>
-            </button>
             <button
               type="button"
               aria-label={menu ? "Close menu" : "Open menu"}
               aria-expanded={menu}
               onClick={() => setMenu(!menu)}
-              className="rounded-full p-2 text-hero-foreground transition hover:bg-hero-foreground/10"
+              className="rounded-full p-2 text-hero-foreground transition hover:bg-hero-foreground/10 xl:hidden"
             >
-              {menu ? <X /> : <Menu />}
+              {menu ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           </div>
         </nav>
+
         {menu && (
-          <div className="glass mx-4 mt-3 flex flex-col gap-1 rounded-2xl p-4 lg:hidden animate-in fade-in slide-in-from-top-2">
+          <div className="glass mx-4 mt-3 grid grid-cols-2 gap-1.5 rounded-2xl p-4 xl:hidden animate-in fade-in slide-in-from-top-2">
             {links.map(([label, to]) => (
               <Link
                 key={to}
                 to={to}
                 onClick={() => setMenu(false)}
-                className="rounded-lg px-3 py-3 text-hero-foreground transition hover:bg-hero-foreground/10"
+                className="rounded-xl px-3 py-2.5 text-sm text-hero-foreground transition hover:bg-hero-foreground/10"
               >
                 {label}
               </Link>
             ))}
-            <div className="mt-1 flex items-center justify-between gap-3 px-3 py-2">
-              <CurrencySelect dark />
+            <div className="col-span-2 mt-1 flex items-center justify-end border-t border-hero-foreground/10 pt-3 sm:hidden">
               <Link
                 to="/plan"
                 onClick={() => setMenu(false)}
-                className="rounded-full bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground shadow-glow"
+                className="w-full rounded-full bg-accent px-4 py-2.5 text-center text-xs font-semibold text-accent-foreground shadow-glow"
               >
                 Plan a trip
               </Link>
