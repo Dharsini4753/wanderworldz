@@ -1,8 +1,25 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { Search, MapPin, Star, Heart, Menu, X, Calendar, Users, ArrowRight, Flame, Compass, Sparkles } from "lucide-react";
+import {
+  Search,
+  MapPin,
+  Star,
+  Heart,
+  Menu,
+  X,
+  Calendar,
+  Users,
+  ArrowRight,
+  Flame,
+  Compass,
+  Sparkles,
+  Loader2,
+} from "lucide-react";
+import { toast } from "sonner";
 import { categories, destinations, trending, gems } from "@/data/travel";
 import { CurrencySelect } from "@/components/CurrencySelect";
+import { SiteFooter } from "@/components/SiteFooter";
+import { useTravelState } from "@/lib/travel-state";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -19,92 +36,317 @@ export const Route = createFileRoute("/")({
 });
 
 const HERO = "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=2000&q=80";
-const links = [["Destinations", "/destinations"], ["Explore", "/explore"], ["My Trips", "/trips"], ["Map", "/map"], ["Reviews", "/reviews"], ["Help", "/help"]] as const;
+const links = [
+  ["Destinations", "/destinations"],
+  ["Explore", "/explore"],
+  ["Plan & Cost", "/plan"],
+  ["My Trips", "/trips"],
+  ["Reviews", "/reviews"],
+  ["Help", "/help"],
+  ["Contact", "/contact"],
+] as const;
 
 function Index() {
   const [menu, setMenu] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [query, setQuery] = useState("");
+  const [showSuggestions, setShowSuggestions] = useState(false);
   const [cat, setCat] = useState<string>("All");
-  const [favs, setFavs] = useState<string[]>([]);
-  const [guests, setGuests] = useState(2);
+  const [isFiltering, setIsFiltering] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [poppingId, setPoppingId] = useState<string | null>(null);
   const navigate = useNavigate();
+  const {
+    favourites,
+    toggleFavourite,
+    savedExplorePlaces,
+    setFavouritesOpen,
+    passengers,
+    setPassengers,
+    travelDate,
+    setTravelDate,
+  } = useTravelState();
+
+  const savedCount = favourites.length + savedExplorePlaces.length;
 
   useEffect(() => {
     const on = () => setScrolled(window.scrollY > 40);
-    on(); window.addEventListener("scroll", on);
+    on();
+    window.addEventListener("scroll", on);
     return () => window.removeEventListener("scroll", on);
   }, []);
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return destinations.filter((d) => (cat === "All" || d.category === cat) && (!q || `${d.name} ${d.country}`.toLowerCase().includes(q)));
+    return destinations.filter(
+      (d) => (cat === "All" || d.category === cat) && (!q || `${d.name} ${d.country}`.toLowerCase().includes(q)),
+    );
   }, [query, cat]);
 
-  const toggleFav = (id: string) => setFavs((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
+  const suggestions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    return destinations.filter((d) => `${d.name} ${d.country}`.toLowerCase().includes(q)).slice(0, 5);
+  }, [query]);
+
+  const handleToggleFav = (id: string, name: string) => {
+    const added = toggleFavourite(id);
+    setPoppingId(id);
+    setTimeout(() => setPoppingId((prev) => (prev === id ? null : prev)), 350);
+    if (added) {
+      toast.success(`Saved ${name} to your wishlist`);
+    } else {
+      toast.info(`Removed ${name} from your wishlist`);
+    }
+  };
+
+  const handleCategorySelect = (c: string) => {
+    setCat(c);
+    setIsFiltering(true);
+    setTimeout(() => setIsFiltering(false), 220);
+  };
+
+  const handleHeroSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    setShowSuggestions(false);
+    setIsSearching(true);
+    setTimeout(() => {
+      setIsSearching(false);
+      navigate({
+        to: "/destinations",
+        search: {
+          ...(query.trim() ? { q: query.trim() } : {}),
+          ...(cat !== "All" ? { category: cat } : {}),
+        },
+      });
+    }, 280);
+  };
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className={`fixed inset-x-0 top-0 z-50 transition-all duration-500 ${scrolled ? "glass py-3" : "py-6"}`}>
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-6">
-          <button onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} className="flex items-center gap-2 font-display text-2xl text-hero-foreground">
-            <Compass className="h-7 w-7 text-accent" /> WanderWorld
-          </button>
-          <div className="hidden items-center gap-5 xl:gap-8 lg:flex">
+      <header className={`fixed inset-x-0 top-0 z-50 transition-all duration-500 ${scrolled ? "glass py-3" : "py-5 sm:py-6"}`}>
+        <nav className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 xl:gap-6">
+          {/* Left: Brand Logo + Currency Selector (separated from nav links & Contact) */}
+          <div className="flex shrink-0 items-center gap-3 sm:gap-4">
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+              className="flex items-center gap-1.5 font-display text-lg text-hero-foreground transition hover:opacity-90 sm:gap-2 sm:text-2xl"
+            >
+              <Compass className="h-5 w-5 shrink-0 text-accent sm:h-7 sm:w-7" />
+              <span>WanderWorld</span>
+            </button>
+            <span className="hidden h-5 w-px bg-hero-foreground/20 xl:block" aria-hidden="true" />
+            <div className="hidden xl:block">
+              <CurrencySelect dark />
+            </div>
+          </div>
+
+          {/* Center: Main Navigation Links */}
+          <div className="hidden items-center gap-5 xl:flex 2xl:gap-7">
             {links.map(([label, to]) => (
-              <Link key={to} to={to} className="group relative text-sm tracking-wide text-hero-foreground/80 transition hover:text-hero-foreground">
-                {label}<span className="absolute -bottom-1 left-0 h-px w-0 bg-accent transition-all group-hover:w-full" />
+              <Link
+                key={to}
+                to={to}
+                className="group relative whitespace-nowrap text-sm tracking-wide text-hero-foreground/80 transition hover:text-hero-foreground"
+              >
+                {label}
+                <span className="absolute -bottom-1 left-0 h-px w-0 bg-accent transition-all duration-300 group-hover:w-full" />
               </Link>
             ))}
           </div>
-          <div className="hidden items-center gap-3 lg:flex">
-            <CurrencySelect dark />
-            <span className="flex items-center gap-1 text-sm text-hero-foreground/80"><Heart className="h-4 w-4 text-accent" fill="currentColor" />{favs.length}</span>
-            <Link to="/plan" className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground shadow-glow transition hover:scale-105">Plan a trip</Link>
+
+          {/* Right: Wishlist, CTA & Mobile Controls */}
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <div className="xl:hidden">
+              <CurrencySelect dark />
+            </div>
+            <button
+              type="button"
+              onClick={() => setFavouritesOpen(true)}
+              aria-label={`Open saved wishlist (${savedCount} saved)`}
+              className="flex shrink-0 items-center gap-1.5 rounded-full border border-hero-foreground/20 bg-hero-foreground/10 px-2.5 py-2 text-xs font-semibold text-hero-foreground/90 transition hover:border-accent hover:text-accent sm:px-3"
+            >
+              <Heart className="h-3.5 w-3.5 text-accent sm:h-4 sm:w-4" fill={savedCount > 0 ? "currentColor" : "none"} />
+              <span>{savedCount}</span>
+            </button>
+            <Link
+              to="/plan"
+              className="hidden shrink-0 whitespace-nowrap rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground shadow-glow transition hover:scale-105 active:scale-95 sm:inline-flex"
+            >
+              Plan a trip
+            </Link>
+            <button
+              type="button"
+              aria-label={menu ? "Close menu" : "Open menu"}
+              aria-expanded={menu}
+              onClick={() => setMenu(!menu)}
+              className="rounded-full p-2 text-hero-foreground transition hover:bg-hero-foreground/10 xl:hidden"
+            >
+              {menu ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
           </div>
-          <button aria-label="Menu" onClick={() => setMenu(!menu)} className="text-hero-foreground lg:hidden">{menu ? <X /> : <Menu />}</button>
         </nav>
+
         {menu && (
-          <div className="glass mx-4 mt-3 flex flex-col gap-1 rounded-2xl p-4 lg:hidden animate-in fade-in slide-in-from-top-2">
-            {links.map(([label, to]) => <Link key={to} to={to} onClick={() => setMenu(false)} className="rounded-lg px-3 py-3 text-hero-foreground hover:bg-hero-foreground/10">{label}</Link>)}
-            <Link to="/plan" onClick={() => setMenu(false)} className="rounded-lg px-3 py-3 text-accent hover:bg-hero-foreground/10">Plan & Cost</Link>
-            <div className="px-3 py-2"><CurrencySelect dark /></div>
+          <div className="glass mx-4 mt-3 grid grid-cols-2 gap-1.5 rounded-2xl p-4 xl:hidden animate-in fade-in slide-in-from-top-2">
+            {links.map(([label, to]) => (
+              <Link
+                key={to}
+                to={to}
+                onClick={() => setMenu(false)}
+                className="rounded-xl px-3 py-2.5 text-sm text-hero-foreground transition hover:bg-hero-foreground/10"
+              >
+                {label}
+              </Link>
+            ))}
+            <div className="col-span-2 mt-1 flex items-center justify-end border-t border-hero-foreground/10 pt-3 sm:hidden">
+              <Link
+                to="/plan"
+                onClick={() => setMenu(false)}
+                className="w-full rounded-full bg-accent px-4 py-2.5 text-center text-xs font-semibold text-accent-foreground shadow-glow"
+              >
+                Plan a trip
+              </Link>
+            </div>
           </div>
         )}
       </header>
 
       {/* Hero */}
       <section className="relative flex min-h-screen items-center overflow-hidden bg-hero">
-        <img src={HERO} alt="Turquoise ocean meeting a white sand beach" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover animate-kenburns" />
+        <img
+          src={HERO}
+          alt="Turquoise ocean meeting a white sand beach"
+          fetchPriority="high"
+          className="absolute inset-0 h-full w-full object-cover animate-kenburns"
+        />
         <div className="absolute inset-0 bg-gradient-hero" />
         <div className="relative mx-auto w-full max-w-7xl px-6 pt-32 pb-20">
-          <p className="mb-5 inline-flex items-center gap-2 rounded-full glass px-4 py-1.5 text-xs uppercase tracking-[0.3em] text-hero-foreground animate-in fade-in duration-700"><Sparkles className="h-3.5 w-3.5 text-accent" /> Curated luxury journeys</p>
+          <p className="mb-5 inline-flex items-center gap-2 rounded-full glass px-4 py-1.5 text-xs uppercase tracking-[0.3em] text-hero-foreground animate-in fade-in duration-700">
+            <Sparkles className="h-3.5 w-3.5 text-accent" /> Curated luxury journeys
+          </p>
           <h1 className="max-w-4xl font-display text-5xl leading-[1.05] text-hero-foreground sm:text-7xl lg:text-8xl animate-in fade-in slide-in-from-bottom-6 duration-1000">
             The world is <em className="text-accent">waiting</em> for you.
           </h1>
-          <p className="mt-6 max-w-xl text-lg text-hero-foreground/80 animate-in fade-in duration-1000">Hand-picked escapes, secret corners and unforgettable stays — designed for travellers who want more.</p>
+          <p className="mt-6 max-w-xl text-lg text-hero-foreground/80 animate-in fade-in duration-1000">
+            Hand-picked escapes, secret corners and unforgettable stays — designed for travellers who want more.
+          </p>
 
-          <form onSubmit={(e) => { e.preventDefault(); navigate({ to: "/destinations", search: query.trim() ? { q: query.trim() } : {} }); }} className="glass mt-10 grid max-w-4xl gap-3 rounded-3xl p-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] animate-in fade-in slide-in-from-bottom-4 duration-1000">
-            <label className="flex items-center gap-3 rounded-2xl bg-hero-foreground/10 px-4 py-3">
-              <MapPin className="h-5 w-5 shrink-0 text-accent" />
-              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Where to?" aria-label="Destination" className="w-full min-w-0 bg-transparent text-hero-foreground placeholder:text-hero-foreground/60 outline-hidden" />
-            </label>
-            <label className="flex items-center gap-3 rounded-2xl bg-hero-foreground/10 px-4 py-3">
+          <form
+            onSubmit={handleHeroSearch}
+            className="glass relative mt-10 grid max-w-4xl gap-3 rounded-3xl p-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] animate-in fade-in slide-in-from-bottom-4 duration-1000"
+          >
+            <div className="relative">
+              <label className="flex items-center gap-3 rounded-2xl bg-hero-foreground/10 px-4 py-3 transition focus-within:bg-hero-foreground/15">
+                <MapPin className="h-5 w-5 shrink-0 text-accent" />
+                <input
+                  value={query}
+                  onFocus={() => setShowSuggestions(true)}
+                  onBlur={() => setTimeout(() => setShowSuggestions(false), 160)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setShowSuggestions(true);
+                  }}
+                  placeholder="Where to?"
+                  aria-label="Destination"
+                  className="w-full min-w-0 bg-transparent text-hero-foreground placeholder:text-hero-foreground/60 outline-hidden"
+                />
+              </label>
+              {showSuggestions && suggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-full z-30 mt-2 overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-elegant animate-in fade-in slide-in-from-top-2">
+                  {suggestions.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setQuery(item.name);
+                        setShowSuggestions(false);
+                        navigate({ to: "/destinations/$id", params: { id: item.id } });
+                      }}
+                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm transition hover:bg-muted"
+                    >
+                      <span className="flex items-center gap-2.5 font-medium">
+                        <MapPin className="h-4 w-4 text-accent" />
+                        {item.name}
+                        <span className="text-xs text-muted-foreground">{item.country}</span>
+                      </span>
+                      <span className="text-xs text-muted-foreground">{item.days} days</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <label className="flex items-center gap-3 rounded-2xl bg-hero-foreground/10 px-4 py-3 transition focus-within:bg-hero-foreground/15">
               <Calendar className="h-5 w-5 shrink-0 text-accent" />
-              <input type="date" aria-label="Date" className="w-full min-w-0 bg-transparent text-hero-foreground outline-hidden [color-scheme:dark]" />
+              <input
+                type="date"
+                aria-label="Date"
+                value={travelDate}
+                onChange={(e) => setTravelDate(e.target.value)}
+                className="w-full min-w-0 bg-transparent text-hero-foreground outline-hidden [color-scheme:dark]"
+              />
             </label>
             <div className="flex items-center gap-3 rounded-2xl bg-hero-foreground/10 px-4 py-3 text-hero-foreground">
               <Users className="h-5 w-5 shrink-0 text-accent" />
-              <button type="button" aria-label="Fewer guests" onClick={() => setGuests((g) => Math.max(1, g - 1))} className="px-1">−</button>
-              <span className="flex-1 text-center text-sm">{guests} guests</span>
-              <button type="button" aria-label="More guests" onClick={() => setGuests((g) => g + 1)} className="px-1">+</button>
+              <button
+                type="button"
+                aria-label="Fewer guests"
+                onClick={() => setPassengers(Math.max(1, passengers - 1))}
+                className="flex h-6 w-6 items-center justify-center rounded-full transition hover:bg-hero-foreground/15 active:scale-90"
+              >
+                −
+              </button>
+              <span className="flex-1 text-center text-sm font-medium">
+                {passengers} {passengers === 1 ? "guest" : "guests"}
+              </span>
+              <button
+                type="button"
+                aria-label="More guests"
+                onClick={() => setPassengers(Math.min(20, passengers + 1))}
+                className="flex h-6 w-6 items-center justify-center rounded-full transition hover:bg-hero-foreground/15 active:scale-90"
+              >
+                +
+              </button>
             </div>
-            <button className="flex items-center justify-center gap-2 rounded-2xl bg-accent px-6 py-3 font-semibold text-accent-foreground shadow-glow transition hover:scale-105"><Search className="h-5 w-5" /> Search</button>
+            <button
+              type="submit"
+              disabled={isSearching}
+              className="flex items-center justify-center gap-2 rounded-2xl bg-accent px-6 py-3 font-semibold text-accent-foreground shadow-glow transition hover:scale-105 active:scale-95 disabled:opacity-80"
+            >
+              {isSearching ? (
+                <>
+                  <Loader2 className="h-5 w-5 animate-spin" /> Searching
+                </>
+              ) : (
+                <>
+                  <Search className="h-5 w-5" /> Search
+                </>
+              )}
+            </button>
           </form>
-          <div className="mt-12 flex gap-10 text-hero-foreground">
-            {[["120+", "Destinations"], ["50k", "Happy travellers"], ["4.9", "Average rating"]].map(([n, l]) => (
-              <div key={l}><div className="font-display text-3xl">{n}</div><div className="text-xs uppercase tracking-widest text-hero-foreground/60">{l}</div></div>
-            ))}
+
+          <div className="mt-12 flex flex-wrap gap-8 text-hero-foreground sm:gap-10">
+            <a href="#destinations" className="group transition hover:text-accent">
+              <div className="font-display text-3xl">120+</div>
+              <div className="text-xs uppercase tracking-widest text-hero-foreground/60 transition group-hover:text-accent">
+                Destinations
+              </div>
+            </a>
+            <Link to="/explore" className="group transition hover:text-accent">
+              <div className="font-display text-3xl">195</div>
+              <div className="text-xs uppercase tracking-widest text-hero-foreground/60 transition group-hover:text-accent">
+                Countries in Explore
+              </div>
+            </Link>
+            <Link to="/reviews" className="group transition hover:text-accent">
+              <div className="font-display text-3xl">4.9</div>
+              <div className="text-xs uppercase tracking-widest text-hero-foreground/60 transition group-hover:text-accent">
+                Average rating
+              </div>
+            </Link>
           </div>
         </div>
       </section>
@@ -114,8 +356,19 @@ function Index() {
         <SectionTitle eyebrow="Travel styles" title="Choose your kind of escape" />
         <div className="mt-10 flex flex-wrap gap-3">
           {categories.map((c) => (
-            <button key={c} onClick={() => { setCat(c); navigate({ to: "/destinations", search: c === "All" ? {} : { category: c } }); }}
-              className={`rounded-full border px-6 py-3 text-sm font-medium transition-all hover:-translate-y-0.5 ${cat === c ? "border-primary bg-primary text-primary-foreground shadow-elegant" : "border-border bg-card hover:border-accent hover:text-accent"}`}>{c}</button>
+            <button
+              key={c}
+              type="button"
+              aria-pressed={cat === c}
+              onClick={() => handleCategorySelect(c)}
+              className={`rounded-full border px-6 py-3 text-sm font-medium transition-all hover:-translate-y-0.5 active:scale-95 ${
+                cat === c
+                  ? "border-primary bg-primary text-primary-foreground shadow-elegant"
+                  : "border-border bg-card hover:border-accent hover:text-accent"
+              }`}
+            >
+              {c}
+            </button>
           ))}
         </div>
       </section>
@@ -124,42 +377,146 @@ function Index() {
       <section id="destinations" className="mx-auto max-w-7xl scroll-mt-24 px-6 py-20">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <SectionTitle eyebrow="Featured" title="Destinations of a lifetime" />
-          <label className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 sm:w-72">
+          <label className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 transition focus-within:border-accent sm:w-72">
             <Search className="h-4 w-4 text-muted-foreground" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter destinations" aria-label="Filter destinations" className="w-full bg-transparent text-sm outline-hidden" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter destinations"
+              aria-label="Filter destinations"
+              className="w-full bg-transparent text-sm outline-hidden"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear destination filter"
+                onClick={() => setQuery("")}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </label>
         </div>
-        <p className="mt-4 text-sm text-muted-foreground">{list.length} {list.length === 1 ? "destination" : "destinations"}{cat !== "All" && ` in ${cat}`}</p>
-        {list.length === 0 ? (
-          <div className="mt-10 rounded-3xl border border-dashed border-border p-16 text-center">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+          <p aria-live="polite">
+            {list.length} {list.length === 1 ? "destination" : "destinations"}
+            {cat !== "All" && ` in ${cat}`}
+          </p>
+          <Link
+            to="/destinations"
+            search={{
+              ...(cat !== "All" ? { category: cat } : {}),
+              ...(query.trim() ? { q: query.trim() } : {}),
+            }}
+            className="inline-flex items-center gap-1.5 font-semibold text-accent transition hover:underline"
+          >
+            Open full directory {cat !== "All" ? `(${cat})` : ""} <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+
+        {isFiltering ? (
+          <div className="mt-8 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="overflow-hidden rounded-3xl bg-card shadow-card animate-pulse">
+                <div className="aspect-[4/5] bg-muted" />
+                <div className="p-5">
+                  <div className="h-4 w-28 rounded bg-muted" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : list.length === 0 ? (
+          <div className="mt-10 rounded-3xl border border-dashed border-border p-16 text-center animate-in fade-in">
             <p className="font-display text-2xl">No destinations match.</p>
-            <button onClick={() => { setQuery(""); setCat("All"); }} className="mt-4 text-accent underline">Clear filters</button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setCat("All");
+              }}
+              className="mt-4 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:scale-105"
+            >
+              Clear filters
+            </button>
           </div>
         ) : (
           <div className="mt-8 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
-            {list.map((d) => (
-              <article key={d.id} className="group relative overflow-hidden rounded-3xl bg-card shadow-card transition-all duration-500 hover:-translate-y-2 hover:shadow-elegant">
-                <div className="relative aspect-[4/5] overflow-hidden">
-                  <img src={d.image} alt={`${d.name}, ${d.country}`} loading="lazy" className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110" />
-                  <div className="absolute inset-0 bg-gradient-card" />
-                  <button aria-label="Save" onClick={() => toggleFav(d.id)} className="glass absolute right-4 top-4 rounded-full p-2.5 text-hero-foreground transition hover:scale-110">
-                    <Heart className={`h-4 w-4 ${favs.includes(d.id) ? "text-accent" : ""}`} fill={favs.includes(d.id) ? "currentColor" : "none"} />
-                  </button>
-                  <span className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-xs text-hero-foreground">{d.category}</span>
-                  <div className="absolute inset-x-0 bottom-0 p-5 text-hero-foreground">
-                    <div className="flex items-center gap-1 text-xs text-hero-foreground/80"><MapPin className="h-3 w-3" />{d.country}</div>
-                    <h3 className="font-display text-2xl">{d.name}</h3>
-                    <div className="mt-2 flex items-center justify-between text-sm">
-                      <span className="flex items-center gap-1"><Star className="h-4 w-4 text-accent" fill="currentColor" />{d.rating}</span>
-                      <span>{d.days} days</span>
-                    </div>
+            {list.map((d) => {
+              const saved = favourites.includes(d.id);
+              return (
+                <article
+                  key={d.id}
+                  className="group relative overflow-hidden rounded-3xl bg-card shadow-card transition-all duration-500 hover:-translate-y-2 hover:shadow-elegant animate-fade-slide"
+                >
+                  <div className="relative aspect-[4/5] overflow-hidden">
+                    <Link to="/destinations/$id" params={{ id: d.id }} className="block h-full w-full">
+                      <img
+                        src={d.image}
+                        alt={`${d.name}, ${d.country}`}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
+                      />
+                      <div className="absolute inset-0 bg-gradient-card" />
+                    </Link>
+                    <button
+                      type="button"
+                      aria-label={`${saved ? "Remove" : "Save"} ${d.name}`}
+                      onClick={() => handleToggleFav(d.id, d.name)}
+                      className={`glass absolute right-4 top-4 rounded-full p-2.5 text-hero-foreground transition hover:scale-110 active:scale-95 ${
+                        poppingId === d.id ? "animate-heart-pop" : ""
+                      }`}
+                    >
+                      <Heart
+                        className={`h-4 w-4 transition-colors ${saved ? "text-accent" : ""}`}
+                        fill={saved ? "currentColor" : "none"}
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCategorySelect(d.category)}
+                      className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-xs text-hero-foreground transition hover:border-accent hover:text-accent"
+                    >
+                      {d.category}
+                    </button>
+                    <Link
+                      to="/destinations/$id"
+                      params={{ id: d.id }}
+                      className="absolute inset-x-0 bottom-0 p-5 text-hero-foreground"
+                    >
+                      <div className="flex items-center gap-1 text-xs text-hero-foreground/80">
+                        <MapPin className="h-3 w-3" />
+                        {d.country}
+                      </div>
+                      <h3 className="font-display text-2xl">{d.name}</h3>
+                      <div className="mt-2 flex items-center justify-between text-sm">
+                        <span className="flex items-center gap-1">
+                          <Star className="h-4 w-4 text-accent" fill="currentColor" />
+                          {d.rating}
+                        </span>
+                        <span>{d.days} days</span>
+                      </div>
+                    </Link>
                   </div>
-                </div>
-                <Link to="/destinations/$id" params={{ id: d.id }} className="flex w-full items-center justify-between px-5 py-4 text-sm font-semibold transition group-hover:text-accent">
-                  View journey <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
-                </Link>
-              </article>
-            ))}
+                  <div className="flex items-center justify-between px-5 py-4 text-sm font-semibold">
+                    <Link
+                      to="/plan"
+                      search={{ destination: d.id }}
+                      className="text-xs text-muted-foreground transition hover:text-accent"
+                    >
+                      Estimate cost
+                    </Link>
+                    <Link
+                      to="/destinations/$id"
+                      params={{ id: d.id }}
+                      className="inline-flex items-center gap-1.5 transition group-hover:text-accent"
+                    >
+                      View journey <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
@@ -170,12 +527,31 @@ function Index() {
           <SectionTitle eyebrow="Right now" title="Trending places" dark />
           <div className="mt-12 grid gap-5 md:grid-cols-4 md:grid-rows-2 md:h-[560px]">
             {trending.map((t, i) => (
-              <Link key={t.id} to="/destinations/$id" params={{ id: t.id }}
-                className={`group relative h-64 overflow-hidden rounded-3xl text-left md:h-auto ${i === 0 ? "md:col-span-2 md:row-span-2" : i === 1 ? "md:col-span-2" : ""}`}>
-                <img src={t.image} alt={t.name} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-110" />
+              <Link
+                key={t.id}
+                to="/destinations/$id"
+                params={{ id: t.id }}
+                className={`group relative h-64 overflow-hidden rounded-3xl text-left transition duration-500 hover:shadow-elegant md:h-auto ${
+                  i === 0 ? "md:col-span-2 md:row-span-2" : i === 1 ? "md:col-span-2" : ""
+                }`}
+              >
+                <img
+                  src={t.image}
+                  alt={t.name}
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
+                />
                 <div className="absolute inset-0 bg-gradient-card" />
-                <span className="absolute left-5 top-5 flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground"><Flame className="h-3 w-3" />{t.tag}</span>
-                <span className="absolute bottom-5 left-5 font-display text-3xl">{t.name}</span>
+                <span className="absolute left-5 top-5 flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
+                  <Flame className="h-3 w-3" />
+                  {t.tag}
+                </span>
+                <div className="absolute inset-x-5 bottom-5 flex items-end justify-between gap-3">
+                  <span className="font-display text-3xl">{t.name}</span>
+                  <span className="inline-flex items-center gap-1 rounded-full glass px-3 py-1.5 text-xs font-semibold opacity-0 transition-all duration-300 group-hover:opacity-100">
+                    Explore <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
               </Link>
             ))}
           </div>
@@ -186,33 +562,52 @@ function Index() {
       <section id="gems" className="mx-auto max-w-7xl scroll-mt-24 px-6 py-24">
         <SectionTitle eyebrow="Off the map" title="Hidden gems few have seen" />
         <div className="mt-12 grid gap-8 md:grid-cols-3">
-          {gems.map((g) => (
-            <div key={g.id} className="group">
-              <div className="overflow-hidden rounded-[2rem]">
-                <img src={g.image} alt={g.name} loading="lazy" className="aspect-[3/4] w-full object-cover transition-transform duration-700 group-hover:scale-105" />
-              </div>
-              <div className="mt-5 flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-xs uppercase tracking-widest text-accent">{g.country}</p>
-                  <h3 className="font-display text-2xl">{g.name}</h3>
-                  <p className="mt-1 text-sm text-muted-foreground">{g.note}</p>
+          {gems.map((g) => {
+            const saved = favourites.includes(g.id);
+            return (
+              <div key={g.id} className="group">
+                <Link
+                  to="/destinations/$id"
+                  params={{ id: g.id }}
+                  className="relative block overflow-hidden rounded-[2rem] shadow-card transition duration-500 group-hover:-translate-y-1 group-hover:shadow-elegant"
+                >
+                  <img
+                    src={g.image}
+                    alt={g.name}
+                    loading="lazy"
+                    className="aspect-[3/4] w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                  />
+                  <span className="glass absolute bottom-4 left-4 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-hero-foreground opacity-0 transition duration-300 group-hover:opacity-100">
+                    View journey <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </Link>
+                <div className="mt-5 flex items-start justify-between gap-4">
+                  <Link to="/destinations/$id" params={{ id: g.id }} className="min-w-0 flex-1">
+                    <p className="text-xs uppercase tracking-widest text-accent">{g.country}</p>
+                    <h3 className="font-display text-2xl transition group-hover:text-accent">{g.name}</h3>
+                    <p className="mt-1 text-sm text-muted-foreground">{g.note}</p>
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label={`${saved ? "Remove" : "Save"} ${g.name}`}
+                    onClick={() => handleToggleFav(g.id, g.name)}
+                    className={`shrink-0 rounded-full border border-border p-3 transition hover:border-accent hover:text-accent active:scale-95 ${
+                      poppingId === g.id ? "animate-heart-pop" : ""
+                    }`}
+                  >
+                    <Heart
+                      className={`h-4 w-4 ${saved ? "text-accent" : ""}`}
+                      fill={saved ? "currentColor" : "none"}
+                    />
+                  </button>
                 </div>
-                <button aria-label={`Save ${g.name}`} onClick={() => toggleFav(g.id)} className="shrink-0 rounded-full border border-border p-3 transition hover:border-accent hover:text-accent">
-                  <Heart className={`h-4 w-4 ${favs.includes(g.id) ? "text-accent" : ""}`} fill={favs.includes(g.id) ? "currentColor" : "none"} />
-                </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
-      <footer className="bg-hero py-14 text-hero-foreground/70">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-6 sm:flex-row">
-          <span className="flex items-center gap-2 font-display text-xl text-hero-foreground"><Compass className="h-5 w-5 text-accent" /> WanderWorld</span>
-          <span className="text-sm">© 2026 WanderWorld. Crafted for curious souls.</span>
-        </div>
-      </footer>
-
+      <SiteFooter />
     </div>
   );
 }

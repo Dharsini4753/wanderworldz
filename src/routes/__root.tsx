@@ -13,6 +13,10 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { CurrencyProvider } from "@/lib/currency";
+import { TravelStateProvider } from "@/lib/travel-state";
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { FavouritesDrawer } from "@/components/FavouritesDrawer";
+import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
   return (
@@ -127,8 +131,13 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <CurrencyProvider>
-        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-        <Outlet />
+        <TravelStateProvider>
+          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+          <Outlet />
+          <FavouritesDrawer />
+          <WhatsAppButton />
+          <Toaster position="bottom-left" richColors />
+        </TravelStateProvider>
       </CurrencyProvider>
     </QueryClientProvider>
   );
