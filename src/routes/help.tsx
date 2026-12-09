@@ -5,7 +5,6 @@ import {
   ChevronDown,
   Compass,
   Info,
-  Map,
   Menu,
   MessageCircle,
   MessageSquare,
@@ -19,7 +18,7 @@ export const Route = createFileRoute("/help")({
   head: () => ({
     meta: [
       { title: "Help & How to Use — WanderWorld" },
-      { name: "description", content: "Learn how to find destinations, plan an itinerary, change currency, use the travel map and share post-trip feedback." },
+      { name: "description", content: "Learn how to find destinations, plan an itinerary, change currency and share post-trip feedback." },
       { property: "og:title", content: "Help & How to Use — WanderWorld" },
       { property: "og:description", content: "A simple guide to every WanderWorld page and its demo features." },
       { property: "og:type", content: "website" },
@@ -62,17 +61,6 @@ const sections = [
     ],
     to: "/plan",
     label: "Open Trip Planner",
-  },
-  {
-    icon: Map,
-    title: "Use the interactive map",
-    steps: [
-      "Open Map and choose All journeys, Visited or Upcoming.",
-      "Select a journey in the side list or choose a map marker to fly to that place.",
-      "Use the map controls or scroll over the map to zoom; drag to move around.",
-    ],
-    to: "/map",
-    label: "Open Travel Map",
   },
   {
     icon: MessageSquare,

@@ -8,7 +8,6 @@ const QUICK_LINKS = [
   ["/explore", "Explore"],
   ["/plan", "Plan & Cost"],
   ["/trips", "My Trips"],
-  ["/map", "Map"],
   ["/reviews", "Reviews"],
   ["/help", "Help"],
   ["/contact", "Contact Us"],

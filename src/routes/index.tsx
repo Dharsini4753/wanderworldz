@@ -41,7 +41,6 @@ const links = [
   ["Explore", "/explore"],
   ["Plan & Cost", "/plan"],
   ["My Trips", "/trips"],
-  ["Map", "/map"],
   ["Reviews", "/reviews"],
   ["Help", "/help"],
   ["Contact", "/contact"],

@@ -7,10 +7,10 @@ import { useTravelState } from "@/lib/travel-state";
 
 export const navItems = [
   ["/", "Home"], ["/destinations", "Destinations"], ["/explore", "Explore"], ["/plan", "Plan & Cost"],
-  ["/trips", "My Trips"], ["/map", "Map"], ["/reviews", "Reviews"], ["/help", "Help"], ["/contact", "Contact"],
+  ["/trips", "My Trips"], ["/reviews", "Reviews"], ["/help", "Help"], ["/contact", "Contact"],
 ] as const;
 
-export function PageShell({ eyebrow, title, children }: { eyebrow: string; title: string; children: ReactNode }) {
+export function PageShell({ eyebrow, title, showFooter = false, children }: { eyebrow: string; title: string; showFooter?: boolean; children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const { favourites, savedExplorePlaces, setFavouritesOpen } = useTravelState();
   const savedCount = favourites.length + savedExplorePlaces.length;
@@ -54,7 +54,7 @@ export function PageShell({ eyebrow, title, children }: { eyebrow: string; title
         </div>
       </header>
       <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-14">{children}</main>
-      <SiteFooter />
+      {showFooter && <SiteFooter />}
     </div>
   );
 }

@@ -50,9 +50,10 @@ describe("WanderWorld interactive UI controls", () => {
     expect(buildWhatsAppUrl("Hello")).toBe("https://wa.me/919042397935?text=Hello");
   });
 
-  it("matches the /contact route in TanStack Router", () => {
+  it("matches the /contact route and does not expose /map in TanStack Router", () => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
     expect(router.matchRoutes("/contact").at(-1)?.routeId).toBe("/contact");
+    expect(router.matchRoutes("/map").at(-1)?.routeId).not.toBe("/map");
   });
 
   it("updates currency, favourites, passengers and demo trips in React state", () => {

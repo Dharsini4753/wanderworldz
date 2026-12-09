@@ -174,7 +174,7 @@ function Plan() {
           <p className="mt-2 text-sm text-muted-foreground">{money(cost.perPerson)} per person</p>
           <p className="text-2xl font-semibold text-accent">{money(cost.total)}</p>
           <p className="mt-3 rounded-2xl bg-accent/10 px-4 py-2.5 text-xs font-medium text-accent">
-            This demo journey has been added to My Trips and your Interactive Map.
+            This demo journey has been added to My Trips.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
@@ -182,12 +182,6 @@ function Plan() {
               className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground shadow-glow transition hover:scale-105"
             >
               View in My Trips <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              to="/map"
-              className="rounded-xl border border-border px-5 py-2.5 text-sm font-semibold transition hover:border-accent hover:text-accent"
-            >
-              See on Map
             </Link>
             <a
               href={buildWhatsAppUrl(waText)}

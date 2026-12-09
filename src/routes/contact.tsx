@@ -98,7 +98,7 @@ function ContactPage() {
     }`;
 
   return (
-    <PageShell eyebrow="Personal travel concierge" title="Contact WanderWorld">
+    <PageShell eyebrow="Personal travel concierge" title="Contact WanderWorld" showFooter>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:items-start">
         {/* Direct Contact Options */}
         <div className="space-y-5">
