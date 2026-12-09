@@ -4,7 +4,7 @@ Build WanderWorld, a stunning premium travel website frontend using React and Ta
 
 This project was built with [Lovable](https://lovable.dev).
 
-**Live app**: https://wanderworldz.lovable.app
+**Live app**: https://dharsini4753.github.io/wanderworldz/
 
 ## Build with Lovable
 
