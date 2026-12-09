@@ -1,0 +1,6 @@
+/wanderworldz/admin /wanderworldz/admin/index.html 200
+/wanderworldz/admin/* /wanderworldz/index.html 200
+/wanderworldz/* /wanderworldz/index.html 200
+/admin /index.html 200
+/admin/* /index.html 200
+/* /index.html 200

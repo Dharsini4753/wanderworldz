@@ -4,7 +4,7 @@ export { buildWhatsAppUrl };
 
 export function WhatsAppButton() {
   return (
-    <div className="fixed bottom-5 right-5 z-[60] flex items-center gap-3 sm:bottom-6 sm:right-6">
+    <div className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-5 z-[60] flex items-center gap-3 sm:bottom-6 sm:right-6">
       <a
         href={buildWhatsAppUrl()}
         target="_blank"

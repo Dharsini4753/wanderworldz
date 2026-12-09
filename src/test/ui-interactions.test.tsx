@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -50,10 +52,21 @@ describe("WanderWorld interactive UI controls", () => {
     expect(buildWhatsAppUrl("Hello")).toBe("https://wa.me/919042397935?text=Hello");
   });
 
-  it("matches the /contact route and does not expose /map in TanStack Router", () => {
+  it("matches the /contact and /admin routes and does not expose /map in TanStack Router", () => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
     expect(router.matchRoutes("/contact").at(-1)?.routeId).toBe("/contact");
+    expect(router.matchRoutes("/admin").at(-1)?.routeId).toBe("/admin");
+    expect(router.matchRoutes("/admin/").at(-1)?.routeId).toBe("/admin");
     expect(router.matchRoutes("/map").at(-1)?.routeId).not.toBe("/map");
+  });
+
+  it("provides a valid standalone PWA manifest with 192px and 512px PNG icons", () => {
+    const manifest = JSON.parse(readFileSync(join(process.cwd(), "public", "manifest.webmanifest"), "utf8"));
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.short_name).toBe("WanderWorld");
+    const sizes = manifest.icons.map((icon: { sizes: string }) => icon.sizes);
+    expect(sizes).toContain("192x192");
+    expect(sizes).toContain("512x512");
   });
 
   it("updates currency, favourites, passengers and demo trips in React state", () => {
