@@ -96,6 +96,10 @@ const faqs = [
     a: "Choose ₹ INR, $ USD, € EUR, £ GBP or ¥ JPY from the currency selector in the navigation bar or inside the Trip Planner price breakdown. Fixed demo rates are used to update all displayed amounts immediately.",
   },
   {
+    q: "How do I find the office on the map?",
+    a: "Open Contact Us and use the red location pin, the embedded map, or Get Directions. The same pin is in the footer. Both links open Google Maps in a new tab for a temporary demo office. The site does not read your device location.",
+  },
+  {
     q: "Are my wishlist, demo bookings and reviews saved permanently?",
     a: "WanderWorld is a frontend-only demo using React state and local sample data. Your wishlist, demo bookings, reviews and feedback stay active while you browse and reset when you refresh the browser.",
   },

@@ -12,6 +12,7 @@ import {
   Send,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CompanyLocation } from "@/components/CompanyLocation";
 import { PageShell } from "@/components/PageShell";
 import { CONTACT_INFO } from "@/lib/contact";
 
@@ -333,6 +334,8 @@ function ContactPage() {
           )}
         </div>
       </div>
+
+      <CompanyLocation />
     </PageShell>
   );
 }

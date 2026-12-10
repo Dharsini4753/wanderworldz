@@ -185,6 +185,25 @@
 @keyframes heartPop { 0% { transform: scale(1); } 45% { transform: scale(1.28); } 100% { transform: scale(1); } }
 @keyframes whatsappPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(37, 211, 102, 0.45); } 60% { box-shadow: 0 0 0 12px rgba(37, 211, 102, 0); } }
 @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes locationPinLift {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-8px) scale(1.12); }
+  100% { transform: translateY(-5px) scale(1.08); }
+}
+.location-pin {
+  transform-origin: 50% 100%;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), filter 0.28s ease;
+  filter: drop-shadow(0 3px 2px rgb(190 18 60 / 0.35));
+}
+.location-pin-link:hover .location-pin,
+.location-pin-link:focus-visible .location-pin {
+  animation: locationPinLift 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  filter: drop-shadow(0 10px 6px rgb(190 18 60 / 0.45));
+}
+.location-pin-link:active .location-pin {
+  animation: none;
+  transform: translateY(1px) scale(0.9);
+}
 @utility animate-heart-pop { animation: heartPop 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
 @utility animate-whatsapp-pulse { animation: whatsappPulse 2.6s ease-out infinite; }
 @utility animate-fade-slide { animation: fadeSlideUp 0.38s ease-out both; }

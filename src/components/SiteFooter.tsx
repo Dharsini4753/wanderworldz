@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, ArrowUp, Compass, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
+import { LocationPinLink } from "@/components/LocationPin";
+import { COMPANY_LOCATION } from "@/data/company-location";
 import { CONTACT_INFO } from "@/lib/contact";
 
 const QUICK_LINKS = [
@@ -92,6 +94,15 @@ export function SiteFooter() {
               <li className="flex items-center gap-2.5 text-hero-foreground/65">
                 <MapPin className="h-4 w-4 shrink-0 text-accent" />
                 <span>{CONTACT_INFO.location}</span>
+              </li>
+              <li>
+                <div className="flex items-start gap-3 rounded-2xl border border-hero-foreground/10 bg-hero-foreground/5 p-3">
+                  <LocationPinLink className="h-11 w-11 bg-white/10 hover:bg-white/15" iconClassName="h-7 w-7" />
+                  <div className="min-w-0 pt-0.5">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-rose-300">Office location</p>
+                    <p className="mt-1 text-sm font-medium leading-snug text-hero-foreground">{COMPANY_LOCATION.name}</p>
+                  </div>
+                </div>
               </li>
             </ul>
           </div>
