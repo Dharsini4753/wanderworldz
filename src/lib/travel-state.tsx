@@ -1,6 +1,23 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
 import { destinations } from "@/data/travel";
 import { seedTrips, type Trip, type TripStatus } from "@/data/trips";
+import {
+  PUBLIC_EXPLORE_FAVOURITES_STORAGE_KEY,
+  PUBLIC_FAVOURITES_STORAGE_KEY,
+  readPublicExploreFavourites,
+  readPublicFavouriteIds,
+  writePublicExploreFavourites,
+  writePublicFavouriteIds,
+  type ExploreWishlistPlace,
+} from "@/lib/wishlist-ranking";
 
 export type Review = {
   id: number;
@@ -16,18 +33,41 @@ export type TripFeedback = {
   text: string;
 };
 
-export type ExplorePlaceSave = {
-  countryName: string;
-  regionName: string;
-  placeName: string;
-  note: string;
-};
+export type ExplorePlaceSave = ExploreWishlistPlace;
 
 const SEED_REVIEWS: Review[] = [
-  { id: 1, name: "Ananya R.", place: "Santorini", rating: 5, text: "The sunset villa was beyond anything I imagined. Every detail was handled.", helpful: 14 },
-  { id: 2, name: "Marco L.", place: "Kyoto", rating: 5, text: "Our guide opened doors to temples we never would have found alone.", helpful: 11 },
-  { id: 3, name: "Sophie K.", place: "Banff", rating: 4, text: "Breathtaking lakes and a cosy lodge. Would love one more day!", helpful: 7 },
-  { id: 4, name: "Arjun P.", place: "Bali", rating: 5, text: "Perfect mix of adventure and relaxation. Booking again next year.", helpful: 19 },
+  {
+    id: 1,
+    name: "Ananya R.",
+    place: "Santorini",
+    rating: 5,
+    text: "The sunset villa was beyond anything I imagined. Every detail was handled.",
+    helpful: 14,
+  },
+  {
+    id: 2,
+    name: "Marco L.",
+    place: "Kyoto",
+    rating: 5,
+    text: "Our guide opened doors to temples we never would have found alone.",
+    helpful: 11,
+  },
+  {
+    id: 3,
+    name: "Sophie K.",
+    place: "Banff",
+    rating: 4,
+    text: "Breathtaking lakes and a cosy lodge. Would love one more day!",
+    helpful: 7,
+  },
+  {
+    id: 4,
+    name: "Arjun P.",
+    place: "Bali",
+    rating: 5,
+    text: "Perfect mix of adventure and relaxation. Booking again next year.",
+    helpful: 19,
+  },
 ];
 
 type TravelStateContextValue = {
@@ -66,7 +106,9 @@ export function TravelStateProvider({ children }: { children: ReactNode }) {
   const [tripFeedback, setTripFeedback] = useState<Record<string, TripFeedback>>(() =>
     Object.fromEntries(
       seedTrips.flatMap((trip) =>
-        trip.rating && trip.feedback ? [[trip.id, { rating: trip.rating, text: trip.feedback }]] : [],
+        trip.rating && trip.feedback
+          ? [[trip.id, { rating: trip.rating, text: trip.feedback }]]
+          : [],
       ),
     ),
   );
@@ -74,17 +116,39 @@ export function TravelStateProvider({ children }: { children: ReactNode }) {
   const [helpfulReviewIds, setHelpfulReviewIds] = useState<number[]>([]);
   const [savedExplorePlaces, setSavedExplorePlaces] = useState<ExplorePlaceSave[]>([]);
 
+  useEffect(() => {
+    setFavourites(readPublicFavouriteIds());
+    setSavedExplorePlaces(readPublicExploreFavourites());
+
+    const syncSavedItems = (event: StorageEvent) => {
+      if (event.key === null || event.key === PUBLIC_FAVOURITES_STORAGE_KEY) {
+        setFavourites(readPublicFavouriteIds());
+      }
+      if (event.key === null || event.key === PUBLIC_EXPLORE_FAVOURITES_STORAGE_KEY) {
+        setSavedExplorePlaces(readPublicExploreFavourites());
+      }
+    };
+
+    window.addEventListener("storage", syncSavedItems);
+    return () => window.removeEventListener("storage", syncSavedItems);
+  }, []);
+
   const toggleFavourite = useCallback(
     (id: string) => {
       const added = !favourites.includes(id);
-      setFavourites((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+      const nextFavourites = added ? [...favourites, id] : favourites.filter((item) => item !== id);
+      setFavourites(nextFavourites);
+      writePublicFavouriteIds(nextFavourites);
       return added;
     },
     [favourites],
   );
 
   const isFavourite = useCallback((id: string) => favourites.includes(id), [favourites]);
-  const clearFavourites = useCallback(() => setFavourites([]), []);
+  const clearFavourites = useCallback(() => {
+    setFavourites([]);
+    writePublicFavouriteIds([]);
+  }, []);
 
   const addDemoTrip = useCallback((trip: Omit<Trip, "id">) => {
     const newTrip: Trip = { ...trip, id: `trip-demo-${Date.now()}` };
@@ -109,7 +173,9 @@ export function TravelStateProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const toggleHelpfulReview = useCallback((id: number) => {
-    setHelpfulReviewIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    setHelpfulReviewIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
   }, []);
 
   const toggleExplorePlace = useCallback(
@@ -117,11 +183,14 @@ export function TravelStateProvider({ children }: { children: ReactNode }) {
       const exists = savedExplorePlaces.some(
         (item) => item.countryName === place.countryName && item.placeName === place.placeName,
       );
-      setSavedExplorePlaces((prev) =>
-        prev.some((item) => item.countryName === place.countryName && item.placeName === place.placeName)
-          ? prev.filter((item) => !(item.countryName === place.countryName && item.placeName === place.placeName))
-          : [...prev, place],
-      );
+      const nextPlaces = exists
+        ? savedExplorePlaces.filter(
+            (item) =>
+              !(item.countryName === place.countryName && item.placeName === place.placeName),
+          )
+        : [...savedExplorePlaces, place];
+      setSavedExplorePlaces(nextPlaces);
+      writePublicExploreFavourites(nextPlaces);
       return !exists;
     },
     [savedExplorePlaces],

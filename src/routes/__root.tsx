@@ -19,6 +19,7 @@ import { TravelStateProvider } from "@/lib/travel-state";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { FavouritesDrawer } from "@/components/FavouritesDrawer";
 import { Toaster } from "@/components/ui/sonner";
+import { DemoAuthProvider } from "@/lib/demo-auth";
 
 function NotFoundComponent() {
   return (
@@ -108,7 +109,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;1,500&display=swap" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;1,500&display=swap",
+      },
       { rel: "manifest", href: `${import.meta.env.BASE_URL}manifest.webmanifest` },
       { rel: "apple-touch-icon", href: `${import.meta.env.BASE_URL}icons/apple-touch-icon.png` },
       { rel: "icon", href: `${import.meta.env.BASE_URL}favicon.ico`, type: "image/x-icon" },
@@ -137,7 +141,17 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const isAdminApp = pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/wanderworldz/admin");
+  const dashboardBasePath = `${import.meta.env.BASE_URL}dashboard`.replace(/\/+$/, "");
+  const isDashboardApp =
+    pathname === "/dashboard" ||
+    pathname.startsWith("/dashboard/") ||
+    pathname === dashboardBasePath ||
+    pathname.startsWith(`${dashboardBasePath}/`);
+  const isAdminApp =
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname.startsWith("/wanderworldz/admin") ||
+    isDashboardApp;
 
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
@@ -150,15 +164,17 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <CurrencyProvider>
-        <TravelStateProvider>
-          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-          <Outlet />
-          <FavouritesDrawer />
-          <ClientOnly>{!isAdminApp && <WhatsAppButton />}</ClientOnly>
-          <Toaster position="bottom-left" richColors />
-        </TravelStateProvider>
-      </CurrencyProvider>
+      <DemoAuthProvider>
+        <CurrencyProvider>
+          <TravelStateProvider>
+            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+            <Outlet />
+            <FavouritesDrawer />
+            <ClientOnly>{!isAdminApp && <WhatsAppButton />}</ClientOnly>
+            <Toaster position="bottom-left" richColors />
+          </TravelStateProvider>
+        </CurrencyProvider>
+      </DemoAuthProvider>
     </QueryClientProvider>
   );
 }

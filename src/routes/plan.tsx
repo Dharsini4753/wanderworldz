@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   Bus,
@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   ChevronDown,
   Copy,
-  Loader2,
   MapPin,
   MessageCircle,
   Plane,
@@ -15,10 +14,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CurrencySelect } from "@/components/CurrencySelect";
+import { CustomerBookingModal } from "@/components/CustomerBookingModal";
 import { PageShell } from "@/components/PageShell";
 import { buildWhatsAppUrl } from "@/components/WhatsAppButton";
-import { destinations } from "@/data/travel";
-import { getJourneyDetail } from "@/data/journeys";
+import { destinations, type Destination } from "@/data/travel";
+import { handleDestinationImageError } from "@/lib/destination-image";
+import { getJourneyDetail, journeyDetails } from "@/data/journeys";
 import { origins } from "@/data/origins";
 import {
   availableTransports,
@@ -30,25 +31,47 @@ import {
   TRANSPORT_ORDER,
   type Transport,
 } from "@/lib/cost";
-import { useCurrency } from "@/lib/currency";
+import { CURRENCIES, useCurrency } from "@/lib/currency";
+import { saveCustomerBooking } from "@/lib/customer-bookings";
 import { buildItinerary } from "@/lib/itinerary";
 import { useTravelState } from "@/lib/travel-state";
+import { filterTripsWithinBudget, type TripEstimate } from "@/lib/budget-filter";
+import { splitPaymentAmount } from "@/lib/booking-payments";
+import { useAdminSettings } from "@/lib/use-admin-settings";
+
+type DestinationBudgetEstimate = {
+  destination: Destination;
+  totalUsd: number | null;
+};
+
+type AvailableDestinationEstimate = TripEstimate<Destination>;
 
 export const Route = createFileRoute("/plan")({
-  validateSearch: (search: Record<string, unknown>): { destination?: string; days?: number } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { destination?: string; days?: number; book?: boolean } => ({
     ...(typeof search["destination"] === "string" ? { destination: search["destination"] } : {}),
     ...(typeof search["days"] === "number" && Number.isFinite(search["days"])
       ? { days: search["days"] }
       : typeof search["days"] === "string" && /^\d+$/.test(search["days"])
         ? { days: Number(search["days"]) }
         : {}),
+    ...(search["book"] === true || search["book"] === "true" ? { book: true } : {}),
   }),
   head: () => ({
     meta: [
       { title: "Plan Your Trip & Cost — WanderWorld" },
-      { name: "description", content: "Choose From, To, transport and passengers to see your travel cost per person and in total." },
+      {
+        name: "description",
+        content:
+          "Choose From, To, transport and passengers to see your travel cost per person and in total.",
+      },
       { property: "og:title", content: "Plan Your Trip & Cost — WanderWorld" },
-      { property: "og:description", content: "Choose From, To, transport and passengers to see your travel cost per person and in total." },
+      {
+        property: "og:description",
+        content:
+          "Choose From, To, transport and passengers to see your travel cost per person and in total.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -57,32 +80,33 @@ export const Route = createFileRoute("/plan")({
 });
 
 const ICONS = { bus: Bus, car: Car, train: TrainFront, flight: Plane } as const;
-const ROUTE_WORD: Record<Transport, string> = { bus: "by road", car: "by road", train: "by rail", flight: "by air" };
+const ROUTE_WORD: Record<Transport, string> = {
+  bus: "by road",
+  car: "by road",
+  train: "by rail",
+  flight: "by air",
+};
 
 function Plan() {
   const search = Route.useSearch();
-  const { money } = useCurrency();
-  const {
-    passengers,
-    setPassengers,
-    travelDate,
-    setTravelDate,
-    addDemoTrip,
-  } = useTravelState();
+  const { money, currency } = useCurrency();
+  const { settings, error: settingsError } = useAdminSettings();
+  const { passengers, setPassengers, travelDate, setTravelDate } = useTravelState();
 
-  const [c, setC] = useState({ name: "", email: "", phone: "", notes: "" });
   const [fromId, setFromId] = useState(origins[0]?.id ?? "");
   const [destId, setDestId] = useState(
-    destinations.some((d) => d.id === search.destination) ? search.destination! : destinations[0]?.id ?? "",
+    destinations.some((d) => d.id === search.destination)
+      ? search.destination!
+      : (destinations[0]?.id ?? ""),
   );
   const [date, setDate] = useState(travelDate);
   const [transport, setTransport] = useState<Transport>("train");
-  const [days, setDays] = useState(
-    search.days ? Math.max(1, Math.min(30, search.days)) : 5,
-  );
+  const [days, setDays] = useState(search.days ? Math.max(1, Math.min(30, search.days)) : 5);
   const [errors, setErrors] = useState<string[]>([]);
-  const [submitting, setSubmitting] = useState(false);
+  const [bookingOpen, setBookingOpen] = useState(search.book === true);
   const [done, setDone] = useState<string | null>(null);
+  const [completedCustomerName, setCompletedCustomerName] = useState("");
+  const [budgetLimitUsd, setBudgetLimitUsd] = useState<number | null>(null);
 
   useEffect(() => {
     if (search.destination && destinations.some((d) => d.id === search.destination)) {
@@ -91,7 +115,8 @@ function Plan() {
     if (search.days) {
       setDays(Math.max(1, Math.min(30, search.days)));
     }
-  }, [search.destination, search.days]);
+    if (search.book) setBookingOpen(true);
+  }, [search.destination, search.days, search.book]);
 
   const from = origins.find((o) => o.id === fromId) ?? origins[0]!;
   const dest = destinations.find((d) => d.id === destId) ?? destinations[0]!;
@@ -99,13 +124,77 @@ function Plan() {
   const available = availableTransports(from.country, dest.country);
   const mode: Transport = available.includes(transport) ? transport : "flight";
   const rule = TRANSPORTS[mode];
+  const displayCurrencyRate = CURRENCIES.find((item) => item.code === currency)?.rate ?? 1;
   const cost = calcTravelCost({ distanceKm: straightKm, transport: mode, passengers });
   const samePlace = straightKm < 5;
   const itinerary = buildItinerary(dest, days);
+  const budgetEstimates = useMemo<DestinationBudgetEstimate[]>(
+    () =>
+      destinations.map((destination) => {
+        const detail = journeyDetails[destination.id];
+        if (!detail) return { destination, totalUsd: null };
+
+        const destinationTransports = availableTransports(from.country, destination.country);
+        const destinationTransport = destinationTransports.includes(transport)
+          ? transport
+          : "flight";
+        const distance = distanceKm(from.coordinates, detail.coordinates);
+        const estimate = calcTravelCost({
+          distanceKm: distance,
+          transport: destinationTransport,
+          passengers,
+        });
+
+        return {
+          destination,
+          totalUsd: Number.isFinite(estimate.total) ? estimate.total : null,
+        };
+      }),
+    [from, passengers, transport],
+  );
+  const availableBudgetEstimates = useMemo(
+    () =>
+      budgetEstimates.filter(
+        (estimate): estimate is AvailableDestinationEstimate =>
+          typeof estimate.totalUsd === "number" && Number.isFinite(estimate.totalUsd),
+      ),
+    [budgetEstimates],
+  );
+  const unavailableBudgetEstimates = useMemo(
+    () =>
+      budgetEstimates.filter(
+        (estimate) => typeof estimate.totalUsd !== "number" || !Number.isFinite(estimate.totalUsd),
+      ),
+    [budgetEstimates],
+  );
+  const minimumBudget = availableBudgetEstimates.length
+    ? Math.min(...availableBudgetEstimates.map((estimate) => estimate.totalUsd))
+    : 0;
+  const maximumBudget = availableBudgetEstimates.length
+    ? Math.max(...availableBudgetEstimates.map((estimate) => estimate.totalUsd))
+    : 0;
+  const budgetCeiling = Math.min(
+    maximumBudget,
+    Math.max(minimumBudget, budgetLimitUsd ?? minimumBudget),
+  );
+  const rankedBudgetEstimates = useMemo(
+    () => filterTripsWithinBudget(availableBudgetEstimates, Number.POSITIVE_INFINITY),
+    [availableBudgetEstimates],
+  );
+  const tripsWithinBudget = useMemo(
+    () => filterTripsWithinBudget(availableBudgetEstimates, budgetCeiling),
+    [availableBudgetEstimates, budgetCeiling],
+  );
+  const internationalEstimates = useMemo(
+    () => budgetEstimates.filter((estimate) => estimate.destination.country !== from.country),
+    [budgetEstimates, from.country],
+  );
   const km = cost.routeKm.toLocaleString("en-IN");
   const people = `${passengers} ${passengers === 1 ? "passenger" : "passengers"}`;
-  const input = "w-full rounded-xl border border-border bg-background px-4 py-3 outline-hidden transition focus:border-accent";
-  const fieldLabel = "mb-1.5 block text-xs font-semibold uppercase tracking-widest text-muted-foreground";
+  const input =
+    "w-full rounded-xl border border-border bg-background px-4 py-3 outline-hidden transition focus:border-accent";
+  const fieldLabel =
+    "mb-1.5 block text-xs font-semibold uppercase tracking-widest text-muted-foreground";
 
   const handleDateChange = (nextDate: string) => {
     setDate(nextDate);
@@ -128,45 +217,67 @@ function Plan() {
     e.preventDefault();
     const er: string[] = [];
     if (samePlace) er.push("From and To are the same place. Choose a different city.");
-    if (!date) er.push("Choose a travel date.");
-    if (!c.name.trim()) er.push("Full name is required.");
-    if (!/^\S+@\S+\.\S+$/.test(c.email)) er.push("Enter a valid email.");
-    if (!/^[0-9+\s-]{7,}$/.test(c.phone)) er.push("Enter a valid phone number.");
     setErrors(er);
     if (er.length) {
-      toast.error("Please fix the highlighted booking details.");
+      toast.error("Choose a valid route before booking.");
       return;
     }
 
-    setSubmitting(true);
-    setTimeout(() => {
-      const ref = `WW-${String(Date.now()).slice(-6)}`;
-      const start = new Date(`${date}T00:00:00`);
-      const end = new Date(start);
-      end.setDate(end.getDate() + days);
-      const endDate = Number.isNaN(end.getTime()) ? date : end.toISOString().slice(0, 10);
+    setBookingOpen(true);
+  };
 
-      addDemoTrip({
-        destinationId: dest.id,
-        startDate: date,
-        endDate,
-        travellers: passengers,
-        status: "upcoming",
-      });
-
-      setSubmitting(false);
-      setDone(ref);
-      toast.success(`Demo booking ${ref} confirmed! Added to My Trips.`);
-    }, 550);
+  const confirmBooking = ({
+    name,
+    email,
+    phone,
+    date: bookingDate,
+    guests,
+    policyAcceptedAt,
+  }: {
+    name: string;
+    email: string;
+    phone: string;
+    date: string;
+    guests: number;
+    policyAcceptedAt: string;
+  }) => {
+    const booking = saveCustomerBooking({
+      customer: { name, email, phone, date: bookingDate, guests, policyAcceptedAt },
+      destination: dest.name,
+      packageTitle: `${days}-day ${rule.label} journey from ${from.name}`,
+      date: bookingDate,
+      guests,
+      totalAmount: calcTravelCost({
+        distanceKm: straightKm,
+        transport: mode,
+        passengers: guests,
+      }).total,
+      displayCurrencyRate,
+      totalCost: money(
+        calcTravelCost({
+          distanceKm: straightKm,
+          transport: mode,
+          passengers: guests,
+        }).total,
+      ),
+    });
+    setPassengers(guests);
+    setDate(bookingDate);
+    setTravelDate(bookingDate);
+    setCompletedCustomerName(name);
+    setDone(booking.id);
+    toast.success(`Booking request ${booking.id} saved.`);
   };
 
   if (done) {
-    const waText = `Hi WanderWorld! I just created demo booking ${done}: ${from.name} to ${dest.name} (${rule.label}, ${people}, ${date}, ${days} nights). Total estimate: ${money(cost.total)}.`;
+    const waText = `Hi WanderWorld! I just submitted booking request ${done}: ${from.name} to ${dest.name} (${rule.label}, ${people}, ${date}, ${days} nights). Total estimate: ${money(cost.total)}.`;
     return (
-      <PageShell eyebrow="Confirmed" title="Your journey is reserved">
+      <PageShell eyebrow="Booking request received" title="We’ve received your request">
         <div className="mx-auto max-w-lg rounded-3xl bg-card p-8 text-center shadow-elegant animate-in zoom-in-95">
           <CheckCircle2 className="mx-auto h-14 w-14 text-accent" />
-          <p className="mt-4 text-muted-foreground">Thank you, {c.name}. Booking reference</p>
+          <p className="mt-4 text-muted-foreground">
+            Thank you, {completedCustomerName}. Booking reference
+          </p>
           <p className="font-display text-3xl">{done}</p>
           <p className="mt-4">
             {from.name} → {dest.name} · {rule.label} · {people} · {date}
@@ -174,7 +285,8 @@ function Plan() {
           <p className="mt-2 text-sm text-muted-foreground">{money(cost.perPerson)} per person</p>
           <p className="text-2xl font-semibold text-accent">{money(cost.total)}</p>
           <p className="mt-3 rounded-2xl bg-accent/10 px-4 py-2.5 text-xs font-medium text-accent">
-            This demo journey has been added to My Trips.
+            No payment is requested now. We will contact you to confirm details; your booking is
+            confirmed only after the advance payment is verified.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Link
@@ -205,7 +317,13 @@ function Plan() {
     );
   }
 
-  const stepper = (label: string, v: number, set: (n: number) => void, min: number, max: number) => (
+  const stepper = (
+    label: string,
+    v: number,
+    set: (n: number) => void,
+    min: number,
+    max: number,
+  ) => (
     <div className="flex items-center justify-between rounded-xl border border-border px-4 py-2.5">
       <span className="text-sm">{label}</span>
       <div className="flex items-center gap-3">
@@ -217,7 +335,10 @@ function Plan() {
         >
           −
         </button>
-        <span className="w-6 text-center font-semibold" data-testid={`count-${label.toLowerCase()}`}>
+        <span
+          className="w-6 text-center font-semibold"
+          data-testid={`count-${label.toLowerCase()}`}
+        >
           {v}
         </span>
         <button
@@ -239,9 +360,14 @@ function Plan() {
 
   const rows: [string, string][] = [
     ["Distance", `${km} km ${ROUTE_WORD[mode]}`],
-    [rule.perVehicle ? "Rate per km, per car" : "Rate per km, per person", money(cost.ratePerKm, 2)],
     [
-      rule.perVehicle ? `Car hire × ${cost.units} ${cost.units === 1 ? "car" : "cars"}` : `${rule.label} fare × ${people}`,
+      rule.perVehicle ? "Rate per km, per car" : "Rate per km, per person",
+      money(cost.ratePerKm, 2),
+    ],
+    [
+      rule.perVehicle
+        ? `Car hire × ${cost.units} ${cost.units === 1 ? "car" : "cars"}`
+        : `${rule.label} fare × ${people}`,
       money(cost.fare),
     ],
     [rule.perVehicle ? "Driver & toll fee" : "Booking fee", money(cost.fees)],
@@ -297,7 +423,11 @@ function Plan() {
               </label>
             </div>
             <p className={`${fieldLabel} mt-6`}>Transport</p>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="radiogroup" aria-label="Transport">
+            <div
+              className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+              role="radiogroup"
+              aria-label="Transport"
+            >
               {TRANSPORT_ORDER.map((t) => {
                 const Icon = ICONS[t];
                 const ok = available.includes(t);
@@ -324,7 +454,8 @@ function Plan() {
             </div>
             {available.length === 1 && (
               <p className="mt-3 text-sm text-muted-foreground">
-                Bus, car and train are offered only when From and To are in the same country, so this route is by flight.
+                Bus, car and train are offered only when From and To are in the same country, so
+                this route is by flight.
               </p>
             )}
             <p className={`${fieldLabel} mt-6`}>Passengers</p>
@@ -365,41 +496,6 @@ function Plan() {
           </section>
 
           <section className="rounded-3xl bg-card p-7 shadow-card">
-            <h2 className="font-display text-2xl">Customer details</h2>
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <input
-                className={input}
-                placeholder="Full name"
-                aria-label="Full name"
-                value={c.name}
-                onChange={(e) => setC({ ...c, name: e.target.value })}
-              />
-              <input
-                className={input}
-                type="email"
-                placeholder="Email"
-                aria-label="Email"
-                value={c.email}
-                onChange={(e) => setC({ ...c, email: e.target.value })}
-              />
-              <input
-                className={`${input} sm:col-span-2`}
-                placeholder="Phone"
-                aria-label="Phone"
-                value={c.phone}
-                onChange={(e) => setC({ ...c, phone: e.target.value })}
-              />
-              <textarea
-                className={`${input} sm:col-span-2`}
-                placeholder="Special requests (optional)"
-                aria-label="Special requests"
-                value={c.notes}
-                onChange={(e) => setC({ ...c, notes: e.target.value })}
-              />
-            </div>
-          </section>
-
-          <section className="rounded-3xl bg-card p-7 shadow-card">
             <details open>
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4">
                 <span>
@@ -408,7 +504,8 @@ function Plan() {
                     Your {days}-night itinerary
                   </span>
                   <span className="mt-1 block text-sm text-muted-foreground">
-                    A day-by-day sample for {dest.name}. Nights change the plan only, not the travel cost.
+                    A day-by-day sample for {dest.name}. Nights change the plan only, not the travel
+                    cost.
                   </span>
                 </span>
                 <ChevronDown className="h-5 w-5 shrink-0 text-accent" />
@@ -416,13 +513,18 @@ function Plan() {
               <div className="mt-5 sm:max-w-xs">{stepper("Nights", days, setDays, 1, 30)}</div>
               <div className="mt-5 space-y-3">
                 {itinerary.map((item) => (
-                  <div key={item.day} className="grid grid-cols-[42px_1fr] gap-4 rounded-2xl bg-muted p-4 transition hover:bg-muted/80">
+                  <div
+                    key={item.day}
+                    className="grid grid-cols-[42px_1fr] gap-4 rounded-2xl bg-muted p-4 transition hover:bg-muted/80"
+                  >
                     <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary font-display text-primary-foreground">
                       {item.day}
                     </span>
                     <div>
                       <h3 className="font-semibold">{item.title}</h3>
-                      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{item.detail}</p>
+                      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                        {item.detail}
+                      </p>
                     </div>
                   </div>
                 ))}
@@ -432,10 +534,17 @@ function Plan() {
         </div>
 
         <aside className="h-fit overflow-hidden rounded-3xl bg-hero text-hero-foreground shadow-elegant lg:sticky lg:top-6">
-          <img src={dest.image} alt={dest.name} className="h-44 w-full object-cover" />
+          <img
+            src={dest.image}
+            alt={dest.name}
+            onError={handleDestinationImageError}
+            className="h-44 w-full object-cover"
+          />
           <div className="p-7">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-[0.3em] text-accent">Price breakdown</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.3em] text-accent">
+                Price breakdown
+              </p>
               <CurrencySelect dark />
             </div>
             <h2 className="mt-3 flex flex-wrap items-center gap-2 font-display text-2xl">
@@ -467,7 +576,10 @@ function Plan() {
                 </div>
                 <div className="mt-3 flex items-end justify-between gap-4">
                   <span className="text-sm">Total for {people}</span>
-                  <span className="font-display text-4xl text-accent transition-all" data-testid="total">
+                  <span
+                    className="font-display text-4xl text-accent transition-all"
+                    data-testid="total"
+                  >
                     {money(cost.total)}
                   </span>
                 </div>
@@ -482,16 +594,9 @@ function Plan() {
             )}
             <button
               type="submit"
-              disabled={submitting}
               className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-3.5 font-semibold text-accent-foreground shadow-glow transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-80"
             >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-5 w-5 animate-spin" /> Confirming demo booking...
-                </>
-              ) : (
-                "Confirm demo booking"
-              )}
+              Confirm Booking
             </button>
             {!samePlace && (
               <button
@@ -509,6 +614,166 @@ function Plan() {
           </div>
         </aside>
       </form>
+      <section className="mt-8 rounded-3xl bg-card p-5 shadow-card sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-display text-xl sm:text-2xl">Find trips within my budget</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Estimated travel costs for {passengers} travellers from {from.name}, using your
+              selected transport and {days} nights.
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Travel only; lodging and local expenses are not included. Nights change the itinerary,
+              not this estimate.
+            </p>
+          </div>
+          <span className="rounded-full bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
+            Estimate only
+          </span>
+        </div>
+        <div className="mt-5">
+          <div className="flex items-center justify-between gap-3">
+            <label htmlFor="budget-slider" className="text-sm font-semibold">
+              Maximum budget
+            </label>
+            <output htmlFor="budget-slider" className="text-sm font-bold text-accent">
+              {money(budgetCeiling)}
+            </output>
+          </div>
+          <input
+            id="budget-slider"
+            aria-label="Maximum budget"
+            aria-valuetext={money(budgetCeiling)}
+            type="range"
+            min={minimumBudget}
+            max={maximumBudget}
+            step="any"
+            value={budgetCeiling}
+            disabled={availableBudgetEstimates.length === 0 || minimumBudget === maximumBudget}
+            onChange={(event) => setBudgetLimitUsd(Number(event.target.value))}
+            className="mt-3 w-full accent-accent disabled:opacity-50"
+          />
+          <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+            <span>{money(minimumBudget)}</span>
+            <span>{money(maximumBudget)}</span>
+          </div>
+        </div>
+        {unavailableBudgetEstimates.length > 0 && (
+          <p className="mt-4 rounded-xl border border-border bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
+            Not included because journey coordinates or a valid estimate are unavailable:{" "}
+            {unavailableBudgetEstimates.map(({ destination }) => destination.name).join(", ")}.
+          </p>
+        )}
+        {internationalEstimates.length > 0 && (
+          <details className="mt-3 rounded-xl border border-accent/20 bg-accent/5 p-3 text-xs">
+            <summary className="cursor-pointer font-semibold">
+              International routes use rough sample estimates ({internationalEstimates.length})
+            </summary>
+            <p className="mt-2 leading-relaxed text-muted-foreground">
+              These estimates use the existing straight-line distance and per-kilometre flight
+              formula, not live fares, so actual international airfare may be substantially higher:{" "}
+              {internationalEstimates.map(({ destination }) => destination.name).join(", ")}.
+            </p>
+          </details>
+        )}
+        {tripsWithinBudget.length === 0 ? (
+          <div className="mt-5 rounded-2xl bg-muted/60 p-4">
+            <p className="text-sm font-semibold">
+              No destinations fit this budget. Try increasing it.
+            </p>
+            {rankedBudgetEstimates[0] && (
+              <p className="mt-1 text-sm text-muted-foreground">
+                Cheapest option: {rankedBudgetEstimates[0].destination.name} at{" "}
+                {money(rankedBudgetEstimates[0].totalUsd)}.
+              </p>
+            )}
+          </div>
+        ) : (
+          <>
+            <p className="mt-5 text-xs text-muted-foreground">
+              {tripsWithinBudget.length}{" "}
+              {tripsWithinBudget.length === 1 ? "destination" : "destinations"} within budget
+            </p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {tripsWithinBudget.map(({ destination, totalUsd }) => (
+                <article
+                  key={destination.id}
+                  className="flex min-w-0 items-center gap-3 rounded-2xl border border-border p-3"
+                >
+                  <Link
+                    to="/destinations/$id"
+                    params={{ id: destination.id }}
+                    aria-label={`View ${destination.name}`}
+                    className="h-16 w-20 shrink-0 overflow-hidden rounded-xl"
+                  >
+                    <img
+                      src={destination.image}
+                      alt=""
+                      onError={handleDestinationImageError}
+                      className="h-full w-full object-cover"
+                    />
+                  </Link>
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to="/destinations/$id"
+                      params={{ id: destination.id }}
+                      className="block truncate text-sm font-semibold hover:text-accent"
+                    >
+                      {destination.name}
+                    </Link>
+                    <p className="truncate text-xs text-muted-foreground">{destination.country}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Estimated total{" "}
+                      <span className="font-bold text-foreground">{money(totalUsd)}</span>
+                    </p>
+                  </div>
+                  <Link
+                    to="/plan"
+                    search={{ destination: destination.id, days }}
+                    className="shrink-0 rounded-lg border border-border px-2 py-1.5 text-[10px] font-semibold transition hover:border-accent hover:text-accent"
+                  >
+                    Estimate cost
+                  </Link>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+      <CustomerBookingModal
+        open={bookingOpen}
+        onOpenChange={setBookingOpen}
+        destination={dest.name}
+        packageTitle={`${days}-day ${rule.label} journey from ${from.name}`}
+        cancellationPolicy={settings.cancellationPolicy}
+        freeCancellationCutoffDays={settings.freeCancellationCutoffDays}
+        settingsError={settingsError}
+        getTotalCost={(guests) =>
+          money(
+            calcTravelCost({
+              distanceKm: straightKm,
+              transport: mode,
+              passengers: guests,
+            }).total,
+          )
+        }
+        getPriceSplit={(guests) => {
+          const split = splitPaymentAmount(
+            calcTravelCost({ distanceKm: straightKm, transport: mode, passengers: guests }).total,
+            settings.advancePercent,
+            displayCurrencyRate,
+          );
+          return {
+            total: money(split.totalAmount),
+            advance: money(split.advanceAmount),
+            balance: money(split.balanceAmount),
+            advancePercent: settings.advancePercent,
+          };
+        }}
+        initialDate={date}
+        initialGuests={passengers}
+        onConfirm={confirmBooking}
+      />
     </PageShell>
   );
 }

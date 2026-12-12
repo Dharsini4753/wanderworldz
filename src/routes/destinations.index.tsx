@@ -1,14 +1,16 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Heart, MapPin, Search, SlidersHorizontal, Star, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/PageShell";
+import { BestTimeBadges } from "@/components/BestTime";
 import { categories, destinations } from "@/data/travel";
+import { handleDestinationImageError } from "@/lib/destination-image";
+import { filterDestinations, type DestinationSortOption } from "@/lib/destination-filters";
 import { useTravelState } from "@/lib/travel-state";
+import { recordDestinationWishlistAction } from "@/lib/wishlist-ranking";
 
 type DestinationSearch = { q?: string; category?: string; country?: string };
-type SortOption = "featured" | "rating" | "shortest" | "longest";
-
 export const Route = createFileRoute("/destinations/")({
   validateSearch: (search: Record<string, unknown>): DestinationSearch => ({
     ...(typeof search["q"] === "string" ? { q: search["q"] } : {}),
@@ -18,9 +20,16 @@ export const Route = createFileRoute("/destinations/")({
   head: () => ({
     meta: [
       { title: "Worldwide Destinations — WanderWorld" },
-      { name: "description", content: "Search and filter premium worldwide destinations with photos, ratings and trip lengths." },
+      {
+        name: "description",
+        content:
+          "Search and filter premium worldwide destinations with photos, ratings and trip lengths.",
+      },
       { property: "og:title", content: "Worldwide Destinations — WanderWorld" },
-      { property: "og:description", content: "Find your next beach, mountain, city, culture or adventure journey." },
+      {
+        property: "og:description",
+        content: "Find your next beach, mountain, city, culture or adventure journey.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -30,12 +39,14 @@ export const Route = createFileRoute("/destinations/")({
 
 function Destinations() {
   const search = Route.useSearch();
+  const navigate = useNavigate();
   const [query, setQuery] = useState(search.q ?? "");
   const [category, setCategory] = useState(search.category ?? "All");
   const [country, setCountry] = useState(search.country ?? "All");
   const [budget, setBudget] = useState("All");
-  const [sortBy, setSortBy] = useState<SortOption>("featured");
+  const [sortBy, setSortBy] = useState<DestinationSortOption>("featured");
   const [savedOnly, setSavedOnly] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [isFiltering, setIsFiltering] = useState(false);
   const [poppingId, setPoppingId] = useState<string | null>(null);
   const { favourites, toggleFavourite } = useTravelState();
@@ -57,23 +68,18 @@ function Destinations() {
   );
 
   const filtered = useMemo(() => {
-    const term = query.trim().toLowerCase();
     const [minDays, maxDays] =
       budget === "All" ? [0, Infinity] : (budget.split("-").map(Number) as [number, number]);
-    const matching = destinations.filter(
-      (destination) =>
-        (!term || `${destination.name} ${destination.country} ${destination.blurb}`.toLowerCase().includes(term)) &&
-        (category === "All" || destination.category === category) &&
-        (country === "All" || destination.country === country) &&
-        destination.days >= minDays &&
-        destination.days <= maxDays &&
-        (!savedOnly || favourites.includes(destination.id)),
-    );
-
-    if (sortBy === "rating") return [...matching].sort((a, b) => b.rating - a.rating);
-    if (sortBy === "shortest") return [...matching].sort((a, b) => a.days - b.days);
-    if (sortBy === "longest") return [...matching].sort((a, b) => b.days - a.days);
-    return matching;
+    return filterDestinations(destinations, {
+      query,
+      category,
+      country,
+      minDays,
+      maxDays,
+      sortBy,
+      savedOnly,
+      favourites,
+    });
   }, [query, category, country, budget, sortBy, savedOnly, favourites]);
 
   const clear = () => {
@@ -83,11 +89,16 @@ function Destinations() {
     setBudget("All");
     setSortBy("featured");
     setSavedOnly(false);
+    setFiltersOpen(false);
+    if (search.q || search.category || search.country) {
+      void navigate({ to: "/destinations", search: {} });
+    }
     triggerFilterShimmer();
   };
 
   const handleToggleFav = (id: string, name: string) => {
     const added = toggleFavourite(id);
+    recordDestinationWishlistAction(id, added);
     setPoppingId(id);
     setTimeout(() => setPoppingId((prev) => (prev === id ? null : prev)), 350);
     if (added) {
@@ -97,19 +108,20 @@ function Destinations() {
     }
   };
 
-  const input = "w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-hidden transition focus:border-accent";
+  const input =
+    "w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-hidden transition focus:border-accent";
 
   return (
     <PageShell eyebrow="The world, curated" title="Find your next destination">
-      <div className="rounded-3xl bg-card p-6 shadow-card">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))]">
-          <label className="flex items-center gap-3 rounded-xl border border-border bg-background px-4 py-3 transition focus-within:border-accent">
+      <div className="sticky top-0 z-30 rounded-3xl border border-border bg-card/95 p-4 shadow-card backdrop-blur sm:p-6">
+        <div className="flex items-center gap-3">
+          <label className="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-border bg-background px-4 py-3 transition focus-within:border-accent">
             <Search className="h-4 w-4 shrink-0 text-accent" />
             <input
               aria-label="Search destinations"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search place or country"
+              placeholder="Search destination or country"
               className="min-w-0 w-full bg-transparent text-sm outline-hidden"
             />
             {query && (
@@ -123,100 +135,124 @@ function Destinations() {
               </button>
             )}
           </label>
-          <label>
-            <span className="sr-only">Travel category</span>
-            <select
-              aria-label="Travel category"
-              value={category}
-              onChange={(event) => {
-                setCategory(event.target.value);
-                triggerFilterShimmer();
-              }}
-              className={input}
-            >
-              {categories.map((item) => (
-                <option key={item} value={item}>
-                  {item === "All" ? "All travel styles" : item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span className="sr-only">Country filter</span>
-            <select
-              aria-label="Country filter"
-              value={country}
-              onChange={(event) => {
-                setCountry(event.target.value);
-                triggerFilterShimmer();
-              }}
-              className={input}
-            >
-              <option value="All">All countries</option>
-              {countryList.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span className="sr-only">Trip length</span>
-            <select
-              aria-label="Trip length"
-              value={budget}
-              onChange={(event) => {
-                setBudget(event.target.value);
-                triggerFilterShimmer();
-              }}
-              className={input}
-            >
-              <option value="All">Any trip length</option>
-              <option value="1-5">Up to 5 days</option>
-              <option value="6-8">6 to 8 days</option>
-              <option value="9-99">9 days or more</option>
-            </select>
-          </label>
-          <label>
-            <span className="sr-only">Sort destinations</span>
-            <select
-              aria-label="Sort destinations"
-              value={sortBy}
-              onChange={(event) => {
-                setSortBy(event.target.value as SortOption);
-                triggerFilterShimmer();
-              }}
-              className={input}
-            >
-              <option value="featured">Sort: Featured</option>
-              <option value="rating">Sort: Highest rated</option>
-              <option value="shortest">Sort: Shortest trip</option>
-              <option value="longest">Sort: Longest trip</option>
-            </select>
-          </label>
+          <button
+            type="button"
+            aria-controls="destination-filter-options"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-border bg-background px-3 py-3 text-sm font-semibold md:hidden"
+          >
+            <SlidersHorizontal className="h-4 w-4 text-accent" />
+            Filters
+          </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-sm text-muted-foreground">
-          <div className="flex flex-wrap items-center gap-3">
-            <p aria-live="polite">
-              <SlidersHorizontal className="mr-2 inline h-4 w-4 text-accent" />
-              {filtered.length} curated {filtered.length === 1 ? "journey" : "journeys"}
-            </p>
+        <div
+          id="destination-filter-options"
+          className={`${filtersOpen ? "block" : "hidden"} mt-4 md:block`}
+        >
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by category">
+            {categories.map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={category === item}
+                onClick={() => {
+                  setCategory(item);
+                  triggerFilterShimmer();
+                }}
+                className={`rounded-full border px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+                  category === item
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background text-foreground hover:border-accent hover:text-accent"
+                }`}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label>
+              <span className="sr-only">Country filter</span>
+              <select
+                aria-label="Country filter"
+                value={country}
+                onChange={(event) => {
+                  setCountry(event.target.value);
+                  triggerFilterShimmer();
+                }}
+                className={input}
+              >
+                <option value="All">All countries</option>
+                {countryList.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="sr-only">Trip length</span>
+              <select
+                aria-label="Trip length"
+                value={budget}
+                onChange={(event) => {
+                  setBudget(event.target.value);
+                  triggerFilterShimmer();
+                }}
+                className={input}
+              >
+                <option value="All">Any trip length</option>
+                <option value="1-5">Up to 5 days</option>
+                <option value="6-8">6 to 8 days</option>
+                <option value="9-99">9 days or more</option>
+              </select>
+            </label>
+            <label>
+              <span className="sr-only">Sort destinations</span>
+              <select
+                aria-label="Sort destinations"
+                value={sortBy}
+                onChange={(event) => {
+                  setSortBy(event.target.value as DestinationSortOption);
+                  triggerFilterShimmer();
+                }}
+                className={input}
+              >
+                <option value="featured">Sort: Featured</option>
+                <option value="rating">Rating (high to low)</option>
+                <option value="shortest">Days (short to long)</option>
+                <option value="name">Name (A-Z)</option>
+                <option value="longest">Sort: Longest trip</option>
+              </select>
+            </label>
             <button
               type="button"
               aria-pressed={savedOnly}
               onClick={() => setSavedOnly((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-3 text-sm font-semibold transition ${
                 savedOnly
                   ? "border-accent bg-accent text-accent-foreground"
                   : "border-border bg-background text-foreground hover:border-accent hover:text-accent"
               }`}
             >
-              <Heart className="h-3 w-3" fill={savedOnly ? "currentColor" : "none"} />
+              <Heart className="h-3.5 w-3.5" fill={savedOnly ? "currentColor" : "none"} />
               Saved only ({favourites.length})
             </button>
           </div>
-          <button type="button" onClick={clear} className="font-semibold text-accent hover:underline">
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-sm text-muted-foreground">
+          <p aria-live="polite">
+            Showing {filtered.length} of {destinations.length}{" "}
+            {destinations.length === 1 ? "destination" : "destinations"}
+          </p>
+          <button
+            type="button"
+            onClick={clear}
+            className="font-semibold text-accent hover:underline"
+          >
             Clear filters
           </button>
         </div>
@@ -225,7 +261,10 @@ function Destinations() {
       {isFiltering ? (
         <div className="mt-10 grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className="overflow-hidden rounded-3xl bg-card shadow-card animate-pulse">
+            <div
+              key={index}
+              className="overflow-hidden rounded-3xl bg-card shadow-card animate-pulse"
+            >
               <div className="aspect-[4/3] bg-muted" />
               <div className="space-y-3 p-5">
                 <div className="h-5 w-32 rounded bg-muted" />
@@ -236,18 +275,18 @@ function Destinations() {
         </div>
       ) : filtered.length === 0 ? (
         <div className="mt-10 rounded-3xl border border-dashed border-border p-16 text-center animate-in fade-in">
-          <h2 className="font-display text-3xl">No journeys match yet</h2>
+          <h2 className="font-display text-3xl">No destinations found</h2>
           <p className="mt-2 text-muted-foreground">
             {savedOnly && favourites.length === 0
               ? "You haven't saved any destinations yet. Tap the heart icon on any card to save it."
-              : "Try a different country, style or trip length."}
+              : "Try a different destination, country, category or trip length."}
           </p>
           <button
             type="button"
             onClick={clear}
             className="mt-5 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:scale-105"
           >
-            Show all journeys
+            Clear filters
           </button>
         </div>
       ) : (
@@ -260,14 +299,23 @@ function Destinations() {
                 className="group overflow-hidden rounded-3xl bg-card shadow-card transition duration-500 hover:-translate-y-2 hover:shadow-elegant animate-fade-slide"
               >
                 <div className="relative aspect-[4/3] overflow-hidden">
-                  <Link to="/destinations/$id" params={{ id: destination.id }} className="block h-full w-full">
+                  <Link
+                    to="/destinations/$id"
+                    params={{ id: destination.id }}
+                    className="block h-full w-full"
+                  >
                     <img
                       src={destination.image}
                       alt={`${destination.name}, ${destination.country}`}
                       loading="lazy"
+                      onError={handleDestinationImageError}
                       className="h-full w-full object-cover transition duration-700 group-hover:scale-110"
                     />
                     <div className="absolute inset-0 bg-gradient-card" />
+                    <BestTimeBadges
+                      destinationId={destination.id}
+                      className="absolute left-4 top-4 z-10"
+                    />
                   </Link>
                   <button
                     type="button"
@@ -304,8 +352,10 @@ function Destinations() {
                       {destination.rating}
                     </span>
                   </div>
-                  <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{destination.blurb}</p>
-                  <div className="mt-5 flex items-end justify-between border-t border-border pt-4">
+                  <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
+                    {destination.blurb}
+                  </p>
+                  <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
                     <Link
                       to="/plan"
                       search={{ destination: destination.id }}
@@ -313,13 +363,22 @@ function Destinations() {
                     >
                       Calculate travel cost
                     </Link>
-                    <Link
-                      to="/destinations/$id"
-                      params={{ id: destination.id }}
-                      className="inline-flex items-center gap-2 text-sm font-semibold transition hover:text-accent"
-                    >
-                      View details <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
-                    </Link>
+                    <div className="flex items-center gap-3">
+                      <Link
+                        to="/destinations/$id"
+                        params={{ id: destination.id }}
+                        className="inline-flex items-center gap-2 text-sm font-semibold transition hover:text-accent"
+                      >
+                        View details
+                      </Link>
+                      <Link
+                        to="/plan"
+                        search={{ destination: destination.id, book: true }}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-2 text-xs font-semibold text-accent-foreground transition hover:scale-105"
+                      >
+                        Book Now <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </article>
@@ -328,7 +387,8 @@ function Destinations() {
         </div>
       )}
       <p className="mt-8 text-xs text-muted-foreground">
-        Ratings are sample data. Travel cost is estimated in the trip planner from your starting city, the distance and the transport you choose.
+        Ratings are sample data. Travel cost is estimated in the trip planner from your starting
+        city, the distance and the transport you choose.
       </p>
     </PageShell>
   );

@@ -1,10 +1,10 @@
+import { ContactLocationCard } from '../components/CompanyLocation';
 import { createFileRoute } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import {
   CheckCircle2,
   Clock,
   Loader2,
-  Mail,
   MapPin,
   MessageCircle,
   MessageSquare,
@@ -12,6 +12,7 @@ import {
   Send,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CompanyLocation } from "@/components/CompanyLocation";
 import { PageShell } from "@/components/PageShell";
 import { CONTACT_INFO } from "@/lib/contact";
 
@@ -160,15 +161,10 @@ function ContactPage() {
                 <MessageSquare className="h-6 w-6" />
               </span>
               <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-accent">Write to us</p>
-                <h2 className="mt-1 font-display text-2xl">Message & Email</h2>
-                <a
-                  href={`mailto:${CONTACT_INFO.email}`}
-                  className="mt-2 flex items-center gap-2 text-sm text-hero-foreground/85 transition hover:text-accent"
-                >
-                  <Mail className="h-4 w-4 shrink-0 text-accent" />
-                  <span className="truncate">{CONTACT_INFO.email}</span>
-                </a>
+                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-accent">
+                  Office location
+                </p>
+                <h2 className="mt-1 font-display text-2xl">Kovilpatti office</h2>
                 <p className="mt-1.5 flex items-center gap-2 text-xs text-hero-foreground/65">
                   <MapPin className="h-3.5 w-3.5 shrink-0 text-accent" />
                   {CONTACT_INFO.location}
@@ -333,6 +329,8 @@ function ContactPage() {
           )}
         </div>
       </div>
+
+      <CompanyLocation />
     </PageShell>
   );
 }

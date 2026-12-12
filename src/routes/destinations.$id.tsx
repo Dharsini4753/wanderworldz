@@ -15,16 +15,21 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/PageShell";
+import { BestTimeStrip } from "@/components/BestTime";
 import { buildWhatsAppUrl } from "@/components/WhatsAppButton";
 import { destinations, type Destination } from "@/data/travel";
+import { handleDestinationImageError } from "@/lib/destination-image";
 import { getJourneyDetail } from "@/data/journeys";
 import { buildItinerary } from "@/lib/itinerary";
 import { useTravelState } from "@/lib/travel-state";
+import { recordDestinationWishlistAction } from "@/lib/wishlist-ranking";
 
 export const Route = createFileRoute("/destinations/$id")({
   loader: ({ params }) => destinations.find((destination) => destination.id === params.id) ?? null,
   head: ({ loaderData }) => {
-    const title = loaderData ? `${loaderData.name} Journey — WanderWorld` : "Destination Unavailable — WanderWorld";
+    const title = loaderData
+      ? `${loaderData.name} Journey — WanderWorld`
+      : "Destination Unavailable — WanderWorld";
     const description = loaderData
       ? `${loaderData.blurb} View the highlights, sample itinerary and plan your ${loaderData.days}-day journey.`
       : "This sample destination is not available.";
@@ -58,7 +63,10 @@ function DestinationDetails() {
   if (!destination) {
     return (
       <PageShell eyebrow="Destination unavailable" title="We could not find that journey">
-        <Link to="/destinations" className="inline-flex items-center gap-2 text-accent hover:underline">
+        <Link
+          to="/destinations"
+          className="inline-flex items-center gap-2 text-accent hover:underline"
+        >
           <ArrowLeft className="h-4 w-4" />
           Back to destinations
         </Link>
@@ -72,6 +80,7 @@ function DestinationDetails() {
 
   const handleToggleFav = () => {
     const added = toggleFavourite(destination.id);
+    recordDestinationWishlistAction(destination.id, added);
     setPopping(true);
     setTimeout(() => setPopping(false), 350);
     if (added) {
@@ -98,7 +107,10 @@ function DestinationDetails() {
   };
 
   return (
-    <PageShell eyebrow={`${destination.country} · ${destination.category}`} title={destination.name}>
+    <PageShell
+      eyebrow={`${destination.country} · ${destination.category}`}
+      title={destination.name}
+    >
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <Link
           to="/destinations"
@@ -112,7 +124,9 @@ function DestinationDetails() {
             type="button"
             onClick={handleToggleFav}
             className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition hover:border-accent ${
-              saved ? "border-accent bg-accent/10 text-accent" : "border-border bg-card text-foreground"
+              saved
+                ? "border-accent bg-accent/10 text-accent"
+                : "border-border bg-card text-foreground"
             } ${popping ? "animate-heart-pop" : ""}`}
           >
             <Heart className="h-3.5 w-3.5 text-accent" fill={saved ? "currentColor" : "none"} />
@@ -134,6 +148,7 @@ function DestinationDetails() {
           <img
             src={destination.image}
             alt={`${destination.name}, ${destination.country}`}
+            onError={handleDestinationImageError}
             className="absolute inset-0 h-full w-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-card" />
@@ -156,7 +171,9 @@ function DestinationDetails() {
           <dl className="mt-7 grid gap-4 text-sm sm:grid-cols-2">
             <div>
               <dt className="text-hero-foreground/55">Best time to visit</dt>
-              <dd className="mt-1">{journey.bestTime}</dd>
+              <dd className="mt-1">
+                <BestTimeStrip destinationId={destination.id} />
+              </dd>
             </div>
             <div>
               <dt className="text-hero-foreground/55">Travel cost</dt>
@@ -171,8 +188,17 @@ function DestinationDetails() {
             >
               Calculate travel cost <ArrowRight className="h-4 w-4" />
             </Link>
+            <Link
+              to="/plan"
+              search={{ destination: destination.id, days: customDays, book: true }}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-full border border-hero-foreground/25 px-5 py-3.5 text-sm font-semibold text-hero-foreground transition hover:border-accent hover:text-accent"
+            >
+              Book Now <ArrowRight className="h-4 w-4" />
+            </Link>
             <a
-              href={buildWhatsAppUrl(`Hi WanderWorld! I'm interested in the ${customDays}-day ${destination.name} (${destination.country}) journey.`)}
+              href={buildWhatsAppUrl(
+                `Hi WanderWorld! I'm interested in the ${customDays}-day ${destination.name} (${destination.country}) journey.`,
+              )}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-2 rounded-full border border-hero-foreground/25 px-5 py-3.5 text-sm font-semibold text-hero-foreground transition hover:border-[#25D366] hover:text-[#25D366]"
@@ -189,7 +215,9 @@ function DestinationDetails() {
 
       <div className="mt-12 grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
         <section>
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-accent">Signature moments</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-accent">
+            Signature moments
+          </p>
           <h2 className="mt-3 font-display text-4xl">What makes it special</h2>
           <div className="mt-7 space-y-4">
             {journey.highlights.map((highlight) => (
@@ -206,18 +234,23 @@ function DestinationDetails() {
           </div>
           <div className="mt-6 flex gap-3 rounded-2xl bg-muted p-5 text-sm text-muted-foreground">
             <Sparkles className="h-5 w-5 shrink-0 text-accent" />
-            Every itinerary is a sample and can be adapted to your preferred pace. Tap days on the right to mark your favourites.
+            Every itinerary is a sample and can be adapted to your preferred pace. Tap days on the
+            right to mark your favourites.
           </div>
         </section>
 
         <section>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.3em] text-accent">Your journey, day by day</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.3em] text-accent">
+                Your journey, day by day
+              </p>
               <h2 className="mt-3 font-display text-4xl">Sample {customDays}-day itinerary</h2>
             </div>
             <div className="flex items-center gap-3 rounded-full border border-border bg-card px-4 py-2 text-sm shadow-card">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Days</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Days
+              </span>
               <button
                 type="button"
                 aria-label="Fewer itinerary days"
@@ -256,7 +289,9 @@ function DestinationDetails() {
                     >
                       {marked ? <Check className="h-5 w-5" /> : item.day}
                     </button>
-                    {item.day !== itinerary.length && <span className="mt-2 w-px flex-1 bg-border" />}
+                    {item.day !== itinerary.length && (
+                      <span className="mt-2 w-px flex-1 bg-border" />
+                    )}
                   </div>
                   <div
                     onClick={() => toggleDayDone(item.day)}
@@ -265,7 +300,9 @@ function DestinationDetails() {
                     }`}
                   >
                     <h3 className="font-semibold">{item.title}</h3>
-                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.detail}</p>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                      {item.detail}
+                    </p>
                   </div>
                 </div>
               );

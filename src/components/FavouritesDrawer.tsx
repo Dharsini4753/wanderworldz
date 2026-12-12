@@ -2,7 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, Compass, Heart, MapPin, Star, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { destinations } from "@/data/travel";
+import { handleDestinationImageError } from "@/lib/destination-image";
 import { useTravelState } from "@/lib/travel-state";
+import {
+  recordDestinationWishlistAction,
+  recordExploreWishlistAction,
+} from "@/lib/wishlist-ranking";
 
 export function FavouritesDrawer() {
   const {
@@ -58,7 +63,8 @@ export function FavouritesDrawer() {
               <Heart className="mx-auto h-10 w-10 text-accent/50" />
               <h3 className="mt-4 font-display text-2xl">Your wishlist is empty</h3>
               <p className="mt-2 text-sm text-muted-foreground">
-                Tap the heart on any destination or bookmark highlights in Explore to compare them here.
+                Tap the heart on any destination or bookmark highlights in Explore to compare them
+                here.
               </p>
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 <Link
@@ -92,6 +98,7 @@ export function FavouritesDrawer() {
                           <img
                             src={dest.image}
                             alt={dest.name}
+                            onError={handleDestinationImageError}
                             className="h-full w-full object-cover transition duration-500 group-hover:scale-110"
                           />
                         </Link>
@@ -109,14 +116,16 @@ export function FavouritesDrawer() {
                               <p className="flex items-center gap-1 text-xs text-muted-foreground">
                                 <MapPin className="h-3 w-3 text-accent" />
                                 {dest.country} · {dest.days} days ·{" "}
-                                <Star className="inline h-3 w-3 text-accent" fill="currentColor" /> {dest.rating}
+                                <Star className="inline h-3 w-3 text-accent" fill="currentColor" />{" "}
+                                {dest.rating}
                               </p>
                             </div>
                             <button
                               type="button"
                               aria-label={`Remove ${dest.name} from wishlist`}
                               onClick={() => {
-                                toggleFavourite(dest.id);
+                                const added = toggleFavourite(dest.id);
+                                recordDestinationWishlistAction(dest.id, added);
                                 toast.info(`Removed ${dest.name} from wishlist`);
                               }}
                               className="rounded-full p-1.5 text-muted-foreground transition hover:bg-muted hover:text-destructive"
@@ -172,7 +181,8 @@ export function FavouritesDrawer() {
                           type="button"
                           aria-label={`Remove ${place.placeName}`}
                           onClick={() => {
-                            toggleExplorePlace(place);
+                            const added = toggleExplorePlace(place);
+                            recordExploreWishlistAction(place, added);
                             toast.info(`Removed ${place.placeName} from bucket list`);
                           }}
                           className="rounded-full p-1.5 text-muted-foreground transition hover:bg-muted hover:text-destructive"
@@ -194,6 +204,9 @@ export function FavouritesDrawer() {
               <button
                 type="button"
                 onClick={() => {
+                  savedDestinations.forEach((destination) => {
+                    recordDestinationWishlistAction(destination.id, false);
+                  });
                   clearFavourites();
                   toast.info("Cleared saved destinations");
                 }}

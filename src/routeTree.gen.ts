@@ -11,13 +11,18 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as CreditsRouteImport } from './routes/credits'
 import { Route as ExploreRouteImport } from './routes/explore'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as PlanRouteImport } from './routes/plan'
 import { Route as ReviewsRouteImport } from './routes/reviews'
 import { Route as TripsRouteImport } from './routes/trips'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
-import { Route as AdminSplatRouteImport } from './routes/admin.$'
+import { Route as AdminDashboardRouteImport } from './routes/admin.dashboard'
+import { Route as AdminLoginRouteImport } from './routes/admin.login'
+import { Route as AdminSignupRouteImport } from './routes/admin.signup'
+import { Route as DashboardIndexRouteImport } from './routes/dashboard.index'
+import { Route as DashboardTabRouteImport } from './routes/dashboard.$tab'
 import { Route as DestinationsIndexRouteImport } from './routes/destinations.index'
 import { Route as DestinationsIdRouteImport } from './routes/destinations.$id'
 
@@ -29,6 +34,11 @@ const IndexRoute = IndexRouteImport.update({
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CreditsRoute = CreditsRouteImport.update({
+  id: '/credits',
+  path: '/credits',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ExploreRoute = ExploreRouteImport.update({
@@ -61,9 +71,29 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/admin/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AdminSplatRoute = AdminSplatRouteImport.update({
-  id: '/admin/$',
-  path: '/admin/$',
+const AdminDashboardRoute = AdminDashboardRouteImport.update({
+  id: '/admin/dashboard',
+  path: '/admin/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminLoginRoute = AdminLoginRouteImport.update({
+  id: '/admin/login',
+  path: '/admin/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminSignupRoute = AdminSignupRouteImport.update({
+  id: '/admin/signup',
+  path: '/admin/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardIndexRoute = DashboardIndexRouteImport.update({
+  id: '/dashboard/',
+  path: '/dashboard/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DashboardTabRoute = DashboardTabRouteImport.update({
+  id: '/dashboard/$tab',
+  path: '/dashboard/$tab',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DestinationsIndexRoute = DestinationsIndexRouteImport.update({
@@ -80,41 +110,56 @@ const DestinationsIdRoute = DestinationsIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/contact': typeof ContactRoute
+  '/credits': typeof CreditsRoute
   '/explore': typeof ExploreRoute
   '/help': typeof HelpRoute
   '/plan': typeof PlanRoute
   '/reviews': typeof ReviewsRoute
   '/trips': typeof TripsRoute
-  '/admin/$': typeof AdminSplatRoute
+  '/admin/dashboard': typeof AdminDashboardRoute
+  '/admin/login': typeof AdminLoginRoute
+  '/admin/signup': typeof AdminSignupRoute
+  '/dashboard/$tab': typeof DashboardTabRoute
   '/destinations/$id': typeof DestinationsIdRoute
   '/admin/': typeof AdminIndexRoute
+  '/dashboard/': typeof DashboardIndexRoute
   '/destinations/': typeof DestinationsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/contact': typeof ContactRoute
+  '/credits': typeof CreditsRoute
   '/explore': typeof ExploreRoute
   '/help': typeof HelpRoute
   '/plan': typeof PlanRoute
   '/reviews': typeof ReviewsRoute
   '/trips': typeof TripsRoute
-  '/admin/$': typeof AdminSplatRoute
+  '/admin/dashboard': typeof AdminDashboardRoute
+  '/admin/login': typeof AdminLoginRoute
+  '/admin/signup': typeof AdminSignupRoute
+  '/dashboard/$tab': typeof DashboardTabRoute
   '/destinations/$id': typeof DestinationsIdRoute
   '/admin': typeof AdminIndexRoute
+  '/dashboard': typeof DashboardIndexRoute
   '/destinations': typeof DestinationsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/contact': typeof ContactRoute
+  '/credits': typeof CreditsRoute
   '/explore': typeof ExploreRoute
   '/help': typeof HelpRoute
   '/plan': typeof PlanRoute
   '/reviews': typeof ReviewsRoute
   '/trips': typeof TripsRoute
-  '/admin/$': typeof AdminSplatRoute
+  '/admin/dashboard': typeof AdminDashboardRoute
+  '/admin/login': typeof AdminLoginRoute
+  '/admin/signup': typeof AdminSignupRoute
+  '/dashboard/$tab': typeof DashboardTabRoute
   '/destinations/$id': typeof DestinationsIdRoute
   '/admin/': typeof AdminIndexRoute
+  '/dashboard/': typeof DashboardIndexRoute
   '/destinations/': typeof DestinationsIndexRoute
 }
 export interface FileRouteTypes {
@@ -122,54 +167,74 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/contact'
+    | '/credits'
     | '/explore'
     | '/help'
     | '/plan'
     | '/reviews'
     | '/trips'
-    | '/admin/$'
+    | '/admin/dashboard'
+    | '/admin/login'
+    | '/admin/signup'
+    | '/dashboard/$tab'
     | '/destinations/$id'
     | '/admin/'
+    | '/dashboard/'
     | '/destinations/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/contact'
+    | '/credits'
     | '/explore'
     | '/help'
     | '/plan'
     | '/reviews'
     | '/trips'
-    | '/admin/$'
+    | '/admin/dashboard'
+    | '/admin/login'
+    | '/admin/signup'
+    | '/dashboard/$tab'
     | '/destinations/$id'
     | '/admin'
+    | '/dashboard'
     | '/destinations'
   id:
     | '__root__'
     | '/'
     | '/contact'
+    | '/credits'
     | '/explore'
     | '/help'
     | '/plan'
     | '/reviews'
     | '/trips'
-    | '/admin/$'
+    | '/admin/dashboard'
+    | '/admin/login'
+    | '/admin/signup'
+    | '/dashboard/$tab'
     | '/destinations/$id'
     | '/admin/'
+    | '/dashboard/'
     | '/destinations/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ContactRoute: typeof ContactRoute
+  CreditsRoute: typeof CreditsRoute
   ExploreRoute: typeof ExploreRoute
   HelpRoute: typeof HelpRoute
   PlanRoute: typeof PlanRoute
   ReviewsRoute: typeof ReviewsRoute
   TripsRoute: typeof TripsRoute
-  AdminSplatRoute: typeof AdminSplatRoute
+  AdminDashboardRoute: typeof AdminDashboardRoute
+  AdminLoginRoute: typeof AdminLoginRoute
+  AdminSignupRoute: typeof AdminSignupRoute
+  DashboardTabRoute: typeof DashboardTabRoute
   DestinationsIdRoute: typeof DestinationsIdRoute
   AdminIndexRoute: typeof AdminIndexRoute
+  DashboardIndexRoute: typeof DashboardIndexRoute
   DestinationsIndexRoute: typeof DestinationsIndexRoute
 }
 
@@ -187,6 +252,13 @@ declare module '@tanstack/react-router' {
       path: '/contact'
       fullPath: '/contact'
       preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/credits': {
+      id: '/credits'
+      path: '/credits'
+      fullPath: '/credits'
+      preLoaderRoute: typeof CreditsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/explore': {
@@ -231,11 +303,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/admin/$': {
-      id: '/admin/$'
-      path: '/admin/$'
-      fullPath: '/admin/$'
-      preLoaderRoute: typeof AdminSplatRouteImport
+    '/admin/dashboard': {
+      id: '/admin/dashboard'
+      path: '/admin/dashboard'
+      fullPath: '/admin/dashboard'
+      preLoaderRoute: typeof AdminDashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/login': {
+      id: '/admin/login'
+      path: '/admin/login'
+      fullPath: '/admin/login'
+      preLoaderRoute: typeof AdminLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin/signup': {
+      id: '/admin/signup'
+      path: '/admin/signup'
+      fullPath: '/admin/signup'
+      preLoaderRoute: typeof AdminSignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dashboard/': {
+      id: '/dashboard/'
+      path: '/dashboard'
+      fullPath: '/dashboard/'
+      preLoaderRoute: typeof DashboardIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dashboard/$tab': {
+      id: '/dashboard/$tab'
+      path: '/dashboard/$tab'
+      fullPath: '/dashboard/$tab'
+      preLoaderRoute: typeof DashboardTabRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/destinations/': {
@@ -258,14 +358,19 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ContactRoute: ContactRoute,
+  CreditsRoute: CreditsRoute,
   ExploreRoute: ExploreRoute,
   HelpRoute: HelpRoute,
   PlanRoute: PlanRoute,
   ReviewsRoute: ReviewsRoute,
   TripsRoute: TripsRoute,
-  AdminSplatRoute: AdminSplatRoute,
+  AdminDashboardRoute: AdminDashboardRoute,
+  AdminLoginRoute: AdminLoginRoute,
+  AdminSignupRoute: AdminSignupRoute,
+  DashboardTabRoute: DashboardTabRoute,
   DestinationsIdRoute: DestinationsIdRoute,
   AdminIndexRoute: AdminIndexRoute,
+  DashboardIndexRoute: DashboardIndexRoute,
   DestinationsIndexRoute: DestinationsIndexRoute,
 }
 export const routeTree = rootRouteImport

@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { categories, destinations } from "@/data/travel";
 import { getJourneyDetail } from "@/data/journeys";
+import { handleDestinationImageError } from "@/lib/destination-image";
 import { origins } from "@/data/origins";
 import { type TripStatus } from "@/data/trips";
 import { CONTACT_INFO } from "@/lib/contact";
@@ -491,7 +492,7 @@ export function AdminApp() {
                     {tripItems.slice(0, 4).map((trip) => (
                       <div key={trip.id} className="flex items-center justify-between gap-3 rounded-2xl bg-muted/60 p-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          <img src={trip.destination.image} alt={trip.destination.name} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+                          <img src={trip.destination.image} alt={trip.destination.name} onError={handleDestinationImageError} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
                           <div className="min-w-0">
                             <p className="truncate font-semibold text-sm">{trip.destination.name}</p>
                             <p className="text-xs text-muted-foreground">
@@ -524,7 +525,7 @@ export function AdminApp() {
                       return (
                         <div key={d.id} className="flex items-center justify-between gap-3 rounded-2xl bg-muted/60 p-3">
                           <div className="flex min-w-0 items-center gap-3">
-                            <img src={d.image} alt={d.name} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+                            <img src={d.image} alt={d.name} onError={handleDestinationImageError} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
                             <div className="min-w-0">
                               <p className="truncate font-semibold text-sm">{d.name}</p>
                               <p className="text-xs text-muted-foreground">
@@ -613,7 +614,7 @@ export function AdminApp() {
                   return (
                     <article key={d.id} className="group overflow-hidden rounded-3xl bg-card shadow-card transition hover:-translate-y-1 hover:shadow-elegant">
                       <div className="relative aspect-[16/10] overflow-hidden">
-                        <img src={d.image} alt={d.name} loading="lazy" className="h-full w-full object-cover transition duration-700 group-hover:scale-105" />
+                        <img src={d.image} alt={d.name} loading="lazy" onError={handleDestinationImageError} className="h-full w-full object-cover transition duration-700 group-hover:scale-105" />
                         <div className="absolute inset-0 bg-gradient-card" />
                         <button
                           type="button"
@@ -845,7 +846,7 @@ export function AdminApp() {
                   return (
                     <article key={trip.id} className="overflow-hidden rounded-3xl bg-card shadow-card">
                       <div className="flex gap-4 p-4">
-                        <img src={trip.destination.image} alt={trip.destination.name} className="h-24 w-24 shrink-0 rounded-2xl object-cover" />
+                        <img src={trip.destination.image} alt={trip.destination.name} onError={handleDestinationImageError} className="h-24 w-24 shrink-0 rounded-2xl object-cover" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">
                             <div>

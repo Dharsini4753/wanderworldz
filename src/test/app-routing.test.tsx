@@ -15,10 +15,38 @@ describe("App routing", () => {
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
 
+  it("matches the photo credits page", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    expect(router.matchRoutes("/credits").at(-1)?.routeId).toBe("/credits");
+  });
+
   it("opens a destination on its own page, separate from the destinations list", () => {
     const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
 
-    expect(router.matchRoutes("/destinations/kyoto").map((match) => match.routeId)).toEqual([rootRouteId, "/destinations/$id"]);
+    expect(router.matchRoutes("/destinations/kyoto").map((match) => match.routeId)).toEqual([
+      rootRouteId,
+      "/destinations/$id",
+    ]);
     expect(router.matchRoutes("/destinations").at(-1)?.routeId).toBe("/destinations/");
+  });
+
+  it("keeps the legacy admin dashboard and matches every route-backed traveler view", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    expect(router.matchRoutes("/admin/dashboard").at(-1)?.routeId).toBe("/admin/dashboard");
+    expect(router.matchRoutes("/dashboard").at(-1)?.routeId).toBe("/dashboard/");
+
+    for (const tab of [
+      "explore",
+      "packages",
+      "bookings",
+      "wishlist",
+      "reviews",
+      "profile",
+      "settings",
+    ]) {
+      expect(router.matchRoutes(`/dashboard/${tab}`).at(-1)?.routeId).toBe("/dashboard/$tab");
+    }
   });
 });

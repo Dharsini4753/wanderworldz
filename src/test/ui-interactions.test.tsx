@@ -20,7 +20,8 @@ import { routeTree } from "@/routeTree.gen";
 
 function InteractiveHarness() {
   const { money } = useCurrency();
-  const { favourites, toggleFavourite, passengers, setPassengers, trips, addDemoTrip } = useTravelState();
+  const { favourites, toggleFavourite, passengers, setPassengers, trips, addDemoTrip } =
+    useTravelState();
   return (
     <div>
       <CurrencySelect />
@@ -64,12 +65,14 @@ describe("WanderWorld interactive UI controls", () => {
     expect(router.matchRoutes("/contact").at(-1)?.routeId).toBe("/contact");
     expect(router.matchRoutes("/admin").at(-1)?.routeId).toBe("/admin/");
     expect(router.matchRoutes("/admin/").at(-1)?.routeId).toBe("/admin/");
-    expect(router.matchRoutes("/admin/dashboard").at(-1)?.routeId).toBe("/admin/$");
+    expect(router.matchRoutes("/admin/dashboard").at(-1)?.routeId).toBe("/admin/dashboard");
     expect(router.matchRoutes("/map").at(-1)?.routeId).not.toBe("/map");
   });
 
   it("provides a valid standalone PWA manifest targeting /wanderworldz/admin", () => {
-    const manifest = JSON.parse(readFileSync(join(process.cwd(), "public", "manifest.webmanifest"), "utf8"));
+    const manifest = JSON.parse(
+      readFileSync(join(process.cwd(), "public", "manifest.webmanifest"), "utf8"),
+    );
     expect(manifest.display).toBe("standalone");
     expect(manifest.start_url).toBe("/wanderworldz/admin");
     expect(manifest.scope).toBe("/wanderworldz/");
@@ -81,8 +84,16 @@ describe("WanderWorld interactive UI controls", () => {
 
   it("renders the dedicated full-screen AdminApp workspace without public website footer", async () => {
     const rootRoute = createRootRoute({ component: AdminApp });
-    const indexRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: () => null });
-    const adminRoute = createRoute({ getParentRoute: () => rootRoute, path: "/admin", component: AdminApp });
+    const indexRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/",
+      component: () => null,
+    });
+    const adminRoute = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/admin",
+      component: AdminApp,
+    });
     const testRouter = createRouter({
       routeTree: rootRoute.addChildren([indexRoute, adminRoute]),
       history: createMemoryHistory({ initialEntries: ["/admin"] }),

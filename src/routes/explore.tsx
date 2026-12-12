@@ -6,14 +6,21 @@ import { PageShell } from "@/components/PageShell";
 import { countries } from "@/data/places";
 import { destinations } from "@/data/travel";
 import { useTravelState } from "@/lib/travel-state";
+import { recordExploreWishlistAction } from "@/lib/wishlist-ranking";
 
 export const Route = createFileRoute("/explore")({
   head: () => ({
     meta: [
       { title: "Explore by Country & State — WanderWorld" },
-      { name: "description", content: "Discover selected tourist highlights across 195 countries, organized by state and region." },
+      {
+        name: "description",
+        content: `Discover selected tourist highlights across ${countries.length} countries, organized by state and region.`,
+      },
       { property: "og:title", content: "Explore by Country & State — WanderWorld" },
-      { property: "og:description", content: "Selected tourist highlights across 195 countries, organized by state and region." },
+      {
+        property: "og:description",
+        content: `Selected tourist highlights across ${countries.length} countries, organized by state and region.`,
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -34,14 +41,19 @@ function Explore() {
       .filter((r) => region === "All" || r.name === region)
       .map((r) => ({
         ...r,
-        places: r.places.filter((p) => !s || `${p.name} ${p.note} ${r.name}`.toLowerCase().includes(s)),
+        places: r.places.filter(
+          (p) => !s || `${p.name} ${p.note} ${r.name}`.toLowerCase().includes(s),
+        ),
       }))
       .filter((r) => r.places.length);
   }, [country, region, q]);
 
   const count = country.regions.reduce((n, r) => n + r.places.length, 0);
   const shown = regions.reduce((n, r) => n + r.places.length, 0);
-  const orderedCountries = useMemo(() => [...countries].sort((a, b) => a.name.localeCompare(b.name)), []);
+  const orderedCountries = useMemo(
+    () => [...countries].sort((a, b) => a.name.localeCompare(b.name)),
+    [],
+  );
   const matchingDestinations = useMemo(
     () => destinations.filter((d) => d.country.toLowerCase() === country.name.toLowerCase()),
     [country.name],
@@ -56,7 +68,8 @@ function Explore() {
   return (
     <PageShell eyebrow="Explore the world" title="Places by country & state">
       <p className="mb-6 max-w-3xl text-muted-foreground">
-        Discover selected tourist highlights across {countries.length} countries. Choose a country, then explore its states or regions. India includes all 28 states and 8 union territories.
+        Discover selected tourist highlights across {countries.length} countries. Choose a country,
+        then explore its states or regions. India includes all 28 states and 8 union territories.
       </p>
       <div className="flex flex-wrap gap-3">
         {countries.slice(0, 6).map((c) => (
@@ -101,7 +114,9 @@ function Explore() {
             className="rounded-xl border border-border bg-card px-4 py-3 outline-hidden transition focus:border-accent"
           >
             <option value="All">
-              {country.id === "india" ? "All states & union territories" : `All ${country.regionLabel.toLowerCase()}s`}
+              {country.id === "india"
+                ? "All states & union territories"
+                : `All ${country.regionLabel.toLowerCase()}s`}
             </option>
             {[...country.regions]
               .sort((a, b) => a.name.localeCompare(b.name))
@@ -138,8 +153,10 @@ function Explore() {
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p aria-live="polite" className="text-sm text-muted-foreground">
           {country.name}: {country.regions.length}{" "}
-          {country.id === "india" ? "states & union territories" : `${country.regionLabel.toLowerCase()}s`} · Showing{" "}
-          {shown} of {count} places
+          {country.id === "india"
+            ? "states & union territories"
+            : `${country.regionLabel.toLowerCase()}s`}{" "}
+          · Showing {shown} of {count} places
         </p>
         <div className="flex flex-wrap items-center gap-3 text-sm">
           {(q || region !== "All") && (
@@ -160,14 +177,17 @@ function Explore() {
               search={{ country: matchingDestinations[0]!.country }}
               className="inline-flex items-center gap-1 font-semibold text-accent hover:underline"
             >
-              {matchingDestinations.length} curated {country.name} journeys <ArrowRight className="h-4 w-4" />
+              {matchingDestinations.length} curated {country.name} journeys{" "}
+              <ArrowRight className="h-4 w-4" />
             </Link>
           )}
         </div>
       </div>
 
       <p className="mt-2 text-xs text-muted-foreground">
-        A curated sightseeing directory, not every attraction or administrative region. Country coverage follows 193 UN members plus Palestine and Vatican City. Check current official travel advice, entry rules and site access before visiting.
+        A curated sightseeing directory, not every attraction or administrative region. Country
+        coverage follows 193 UN members plus Palestine and Vatican City. Check current official
+        travel advice, entry rules and site access before visiting.
       </p>
 
       <div className="mt-8 space-y-10">
@@ -212,12 +232,14 @@ function Explore() {
                       type="button"
                       aria-label={`${isSaved ? "Remove" : "Bookmark"} ${p.name}`}
                       onClick={() => {
-                        const added = toggleExplorePlace({
+                        const place = {
                           countryName: country.name,
                           regionName: r.name,
                           placeName: p.name,
                           note: p.note,
-                        });
+                        };
+                        const added = toggleExplorePlace(place);
+                        recordExploreWishlistAction(place, added);
                         if (added) {
                           toast.success(`Bookmarked ${p.name} to your wishlist`);
                         } else {

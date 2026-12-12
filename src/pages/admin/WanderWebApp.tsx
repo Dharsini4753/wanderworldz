@@ -1,0 +1,2131 @@
+import React, { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  CalendarDays,
+  CheckCircle,
+  CircleAlert,
+  Compass,
+  Heart,
+  Mail,
+  MapPin,
+  Pencil,
+  Phone,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Users,
+} from "lucide-react";
+import { useWander } from "../../context/WanderContext";
+import { AdminLayout } from "../../components/AdminLayout";
+import { AdminSettingsPanel } from "../../components/AdminSettingsPanel";
+import { categories, destinations } from "../../data/travel";
+import type { AdminTab } from "../../lib/admin-tabs";
+import { handleDestinationImageError } from "../../lib/destination-image";
+import {
+  getTopWishlistDestinations,
+  WISHLIST_RANKING_EVENT,
+  WISHLIST_RANKING_STORAGE_KEY,
+  type WishlistRankingEntry,
+} from "../../lib/wishlist-ranking";
+import {
+  ADMIN_BOOKINGS_CHANGED_EVENT,
+  ADMIN_FOLLOW_UPS_CHANGED_EVENT,
+  ADMIN_FOLLOW_UP_STORAGE_KEY,
+  BOOKINGS_CHANGED_EVENT,
+  canSetConfirmed,
+  getPaymentStatus,
+  getDaysBeforeTravel,
+  transitionPaymentStatus,
+  type PaymentStatus,
+} from "../../lib/booking-payments";
+import {
+  createAdminNotification,
+  processTripReminderNotifications,
+} from "../../lib/admin-notifications";
+import {
+  updateCustomerBooking,
+  type CancellationRequest,
+  type CustomerBookingRecord,
+} from "../../lib/customer-bookings";
+import { buildWhatsAppLink } from "../../lib/booking-payments";
+import { useAdminSettings } from "../../lib/use-admin-settings";
+import { useCurrency } from "../../lib/currency";
+
+type AdminFollowUpStatus = "Pending Follow-up" | "Contacted" | "Confirmed" | "Cancelled";
+type BookingFollowUp = { status: AdminFollowUpStatus; note: string };
+type AdminBooking = {
+  id: string;
+  destination: string;
+  packageTitle: string;
+  date: string;
+  guests: number;
+  price: string;
+  totalCost?: string;
+  status?: string;
+  customerName?: string;
+  email?: string;
+  phone?: string;
+  bookedAt?: string;
+  totalAmount?: number;
+  advanceAmount?: number;
+  balanceAmount?: number;
+  advancePercent?: number;
+  paymentStatus?: PaymentStatus;
+  advanceReference?: string;
+  advanceSubmittedAt?: string;
+  advanceReceivedAt?: string;
+  balanceReceivedAt?: string;
+  policyAcceptedAt?: string;
+  refundCutoffDays?: number;
+  refundPercent?: number;
+  statusHistory?: Array<{ status: string; at: string }>;
+  cancellationRequest?: CancellationRequest;
+};
+type CustomerDirectoryEntry = {
+  name: string;
+  email: string;
+  phone: string;
+  signedUpAt: string;
+  bookingCount: number;
+};
+type SavedBookingShape = {
+  id?: unknown;
+  customer?: unknown;
+  destination?: unknown;
+  destinationName?: unknown;
+  place?: unknown;
+  packageTitle?: unknown;
+  packageName?: unknown;
+  package?: unknown;
+  totalCost?: unknown;
+  price?: unknown;
+  amount?: unknown;
+  guests?: unknown;
+  travelers?: unknown;
+  date?: unknown;
+  travelDate?: unknown;
+  status?: unknown;
+  customerName?: unknown;
+  name?: unknown;
+  email?: unknown;
+  phone?: unknown;
+  bookedAt?: unknown;
+  createdAt?: unknown;
+  timestamp?: unknown;
+  totalAmount?: unknown;
+  advanceAmount?: unknown;
+  balanceAmount?: unknown;
+  advancePercent?: unknown;
+  paymentStatus?: unknown;
+  advanceReference?: unknown;
+  advanceSubmittedAt?: unknown;
+  advanceReceivedAt?: unknown;
+  balanceReceivedAt?: unknown;
+  policyAcceptedAt?: unknown;
+  refundCutoffDays?: unknown;
+  refundPercent?: unknown;
+  statusHistory?: unknown;
+  cancellationRequest?: unknown;
+};
+type SavedCustomerShape = {
+  name?: unknown;
+  email?: unknown;
+  phone?: unknown;
+  signedUpAt?: unknown;
+  createdAt?: unknown;
+};
+
+type LuxuryDestination = {
+  id: string;
+  name: string;
+  country: string;
+  category: string;
+  price: string;
+  image: string;
+  desc: string;
+  rating: number;
+  days: number;
+};
+
+type ProfileErrors = {
+  name?: string;
+  email?: string;
+  phone?: string;
+};
+
+type AdminTheme = "light" | "dark";
+
+const ADMIN_THEME_STORAGE_KEY = "wwz_admin_theme";
+const ADMIN_FOLLOW_UP_STATUSES: AdminFollowUpStatus[] = [
+  "Pending Follow-up",
+  "Contacted",
+  "Confirmed",
+  "Cancelled",
+];
+
+function readBookingRecords(key: string): AdminBooking[] {
+  const saved = window.localStorage.getItem(key);
+  if (!saved) return [];
+  const parsed: unknown = JSON.parse(saved);
+  if (!Array.isArray(parsed)) {
+    throw new Error(`Saved ${key} data must be an array.`);
+  }
+
+  return parsed.map((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error(`Saved ${key} booking at index ${index} is invalid.`);
+    }
+    const record = item as SavedBookingShape;
+    const customer =
+      record.customer && typeof record.customer === "object" && !Array.isArray(record.customer)
+        ? (record.customer as SavedCustomerShape)
+        : {};
+    const destination =
+      record.destination ?? record.destinationName ?? record.place ?? "Destination not provided";
+    const packageTitle = record.packageTitle ?? record.packageName ?? record.package ?? destination;
+    const price = record.totalCost ?? record.price ?? record.amount ?? "Not provided";
+    const guests = Number(record.guests ?? record.travelers ?? 1);
+    return {
+      id: typeof record.id === "string" ? record.id : `${key}-${index}`,
+      destination: String(destination),
+      packageTitle: String(packageTitle),
+      date: String(record.date ?? record.travelDate ?? ""),
+      guests: Number.isFinite(guests) ? guests : 1,
+      price: String(price),
+      ...(record.totalCost === undefined ? {} : { totalCost: String(record.totalCost) }),
+      ...(typeof record.status === "string" ? { status: record.status } : {}),
+      customerName: String(record.customerName ?? customer.name ?? record.name ?? ""),
+      email: String(record.email ?? customer.email ?? ""),
+      phone: String(record.phone ?? customer.phone ?? ""),
+      bookedAt: String(record.bookedAt ?? record.createdAt ?? record.timestamp ?? ""),
+      ...(typeof record.totalAmount === "number" && Number.isFinite(record.totalAmount)
+        ? { totalAmount: record.totalAmount }
+        : {}),
+      ...(typeof record.advanceAmount === "number" && Number.isFinite(record.advanceAmount)
+        ? { advanceAmount: record.advanceAmount }
+        : {}),
+      ...(typeof record.balanceAmount === "number" && Number.isFinite(record.balanceAmount)
+        ? { balanceAmount: record.balanceAmount }
+        : {}),
+      ...(typeof record.advancePercent === "number"
+        ? { advancePercent: record.advancePercent }
+        : {}),
+      ...(typeof record.paymentStatus === "string" &&
+      ["advance_pending", "advance_submitted", "advance_received", "fully_paid"].includes(
+        record.paymentStatus,
+      )
+        ? { paymentStatus: record.paymentStatus as PaymentStatus }
+        : {}),
+      ...(typeof record.advanceReference === "string"
+        ? { advanceReference: record.advanceReference }
+        : {}),
+      ...(typeof record.advanceSubmittedAt === "string"
+        ? { advanceSubmittedAt: record.advanceSubmittedAt }
+        : {}),
+      ...(typeof record.advanceReceivedAt === "string"
+        ? { advanceReceivedAt: record.advanceReceivedAt }
+        : {}),
+      ...(typeof record.balanceReceivedAt === "string"
+        ? { balanceReceivedAt: record.balanceReceivedAt }
+        : {}),
+      ...(typeof record.policyAcceptedAt === "string"
+        ? { policyAcceptedAt: record.policyAcceptedAt }
+        : {}),
+      ...(typeof record.refundCutoffDays === "number"
+        ? { refundCutoffDays: record.refundCutoffDays }
+        : {}),
+      ...(typeof record.refundPercent === "number" ? { refundPercent: record.refundPercent } : {}),
+      ...(Array.isArray(record.statusHistory)
+        ? { statusHistory: record.statusHistory as Array<{ status: string; at: string }> }
+        : {}),
+      ...(record.cancellationRequest &&
+      typeof record.cancellationRequest === "object" &&
+      !Array.isArray(record.cancellationRequest)
+        ? { cancellationRequest: record.cancellationRequest as CancellationRequest }
+        : {}),
+    };
+  });
+}
+
+function readCustomerRecords(): CustomerDirectoryEntry[] {
+  const saved = window.localStorage.getItem("wwz_customers");
+  if (!saved) return [];
+  const parsed: unknown = JSON.parse(saved);
+  if (!Array.isArray(parsed)) {
+    throw new Error("Saved wwz_customers data must be an array.");
+  }
+  return parsed.map((item, index) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error(`Saved customer record at index ${index} is invalid.`);
+    }
+    const record = item as SavedCustomerShape;
+    return {
+      name: String(record.name ?? ""),
+      email: String(record.email ?? ""),
+      phone: String(record.phone ?? ""),
+      signedUpAt: String(record.signedUpAt ?? record.createdAt ?? ""),
+      bookingCount: 0,
+    };
+  });
+}
+
+function readBookingFollowUps(): Record<string, BookingFollowUp> {
+  const saved = window.localStorage.getItem(ADMIN_FOLLOW_UP_STORAGE_KEY);
+  if (!saved) return {};
+  const parsed: unknown = JSON.parse(saved);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Saved admin booking follow-ups must be an object.");
+  }
+  for (const [id, value] of Object.entries(parsed)) {
+    if (
+      !value ||
+      typeof value !== "object" ||
+      !("status" in value) ||
+      !ADMIN_FOLLOW_UP_STATUSES.includes(value.status as AdminFollowUpStatus) ||
+      !("note" in value) ||
+      typeof value.note !== "string"
+    ) {
+      throw new Error(`Saved admin booking follow-up "${id}" is invalid.`);
+    }
+  }
+  return parsed as Record<string, BookingFollowUp>;
+}
+
+const LUXURY_DESTINATIONS: LuxuryDestination[] = destinations.map((destination) => ({
+  id: destination.id,
+  name: destination.name,
+  country: destination.country,
+  category: destination.category,
+  price: "₹65,000",
+  image: destination.image,
+  desc: destination.blurb,
+  rating: destination.rating,
+  days: destination.days,
+}));
+
+const CATEGORY_FILTERS = ["All", ...categories.filter((category) => category !== "All")];
+
+function formatBookingDate(value: string) {
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
+}
+
+function formatBookedAt(value?: string) {
+  if (!value) return "Not recorded";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Not recorded" : date.toLocaleString();
+}
+
+type DestinationCardProps = {
+  destination: LuxuryDestination;
+  saved: boolean;
+  onToggleWishlist: () => void;
+  onBook: () => void;
+};
+
+function DestinationCard({ destination, saved, onToggleWishlist, onBook }: DestinationCardProps) {
+  return (
+    <article className="group overflow-hidden rounded-[1.4rem] border border-[#E8E2D6] bg-white shadow-[0_12px_35px_-25px_rgba(20,43,59,0.5)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_22px_45px_-25px_rgba(20,43,59,0.5)]">
+      <div className="relative h-52 overflow-hidden bg-[#E8E2D6]">
+        <img
+          src={destination.image}
+          alt={destination.name}
+          loading="lazy"
+          onError={handleDestinationImageError}
+          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+        />
+        <span className="absolute left-4 top-4 rounded-full bg-[#142B3B]/85 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#E6D1A8] backdrop-blur">
+          {destination.category}
+        </span>
+        <button
+          type="button"
+          onClick={onToggleWishlist}
+          aria-label={
+            saved
+              ? `Remove ${destination.name} from wishlist`
+              : `Add ${destination.name} to wishlist`
+          }
+          aria-pressed={saved}
+          className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#142B3B] shadow-md transition hover:bg-[#C5A46D] hover:text-white"
+        >
+          <Heart className={`h-4 w-4 ${saved ? "fill-[#C5A46D] text-[#C5A46D]" : ""}`} />
+        </button>
+      </div>
+      <div className="p-5">
+        <div className="flex items-center justify-between gap-3">
+          <p className="flex min-w-0 items-center gap-1.5 truncate text-xs font-semibold uppercase tracking-wide text-[#8B7856]">
+            <MapPin className="h-3.5 w-3.5 shrink-0" />
+            {destination.country}
+          </p>
+          <p className="flex shrink-0 items-center gap-1 text-xs font-semibold text-[#142B3B]">
+            <Star className="h-3.5 w-3.5 fill-[#C5A46D] text-[#C5A46D]" />
+            {destination.rating.toFixed(1)}
+          </p>
+        </div>
+        <h3 className="mt-2 font-display text-xl font-semibold text-[#142B3B]">
+          {destination.name}
+        </h3>
+        <p className="mt-2 min-h-10 text-sm leading-5 text-slate-500">{destination.desc}</p>
+        <div className="mt-4 flex items-end justify-between border-t border-[#EEE9DF] pt-4">
+          <div>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-400">
+              From
+            </p>
+            <p className="mt-0.5 font-display text-lg font-semibold text-[#142B3B]">
+              {destination.price}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onBook}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#142B3B] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#24465A]"
+          >
+            View journey <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+type WanderWebAppProps = {
+  onLogout: () => void;
+  activeTab?: AdminTab;
+  onActiveTabChange?: (tab: AdminTab) => void;
+};
+
+export const WanderWebApp: React.FC<WanderWebAppProps> = ({
+  onLogout,
+  activeTab: routeTab,
+  onActiveTabChange,
+}) => {
+  const [localActiveTab, setLocalActiveTab] = useState<AdminTab>("dashboard");
+  const activeTab = routeTab ?? localActiveTab;
+  const setActiveTab = onActiveTabChange ?? setLocalActiveTab;
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("All");
+  const [bookingModal, setBookingModal] = useState<LuxuryDestination | null>(null);
+  const [tripDate, setTripDate] = useState("2026-12-28");
+  const [guests, setGuests] = useState(2);
+  const [revDest, setRevDest] = useState(LUXURY_DESTINATIONS[0]?.name || "Ooty");
+  const [revRating, setRevRating] = useState(5);
+  const [revText, setRevText] = useState("");
+  const [theme, setTheme] = useState<AdminTheme>("light");
+  const [themeInitialized, setThemeInitialized] = useState(false);
+  const [wishlistLeaderboard, setWishlistLeaderboard] = useState<WishlistRankingEntry[]>(() =>
+    getTopWishlistDestinations(10),
+  );
+  const [adminFollowUps, setAdminFollowUps] =
+    useState<Record<string, BookingFollowUp>>(readBookingFollowUps);
+  const [paymentFilter, setPaymentFilter] = useState<"all" | PaymentStatus>("all");
+  const [advanceReferences, setAdvanceReferences] = useState<Record<string, string>>({});
+  const [refundReferences, setRefundReferences] = useState<Record<string, string>>({});
+  const [legacyBookings, setLegacyBookings] = useState<AdminBooking[]>(() =>
+    readBookingRecords("wwz_customer_bookings"),
+  );
+  const [storedCustomers, setStoredCustomers] =
+    useState<CustomerDirectoryEntry[]>(readCustomerRecords);
+
+  const {
+    wishlist,
+    toggleWishlist,
+    bookings,
+    addBooking,
+    reviews,
+    addReview,
+    userProfile,
+    updateProfile,
+  } = useWander();
+  const [profileDraft, setProfileDraft] = useState(userProfile);
+  const [isProfileEditing, setIsProfileEditing] = useState(false);
+  const [profileErrors, setProfileErrors] = useState<ProfileErrors>({});
+  const [toast, setToast] = useState("");
+  const [toastKind, setToastKind] = useState<"success" | "error">("success");
+  const { settings } = useAdminSettings();
+  const { money } = useCurrency();
+
+  useEffect(() => {
+    const storedTheme = window.localStorage.getItem(ADMIN_THEME_STORAGE_KEY);
+    if (storedTheme === "light" || storedTheme === "dark") {
+      setTheme(storedTheme);
+    }
+    setThemeInitialized(true);
+  }, []);
+
+  useEffect(() => {
+    const refreshCustomerData = (event?: StorageEvent) => {
+      if (!event || event.key === null || event.key === "wwz_customer_bookings") {
+        setLegacyBookings(readBookingRecords("wwz_customer_bookings"));
+      }
+      if (!event || event.key === null || event.key === "wwz_customers") {
+        setStoredCustomers(readCustomerRecords());
+      }
+      if (!event || event.key === null || event.key === ADMIN_FOLLOW_UP_STORAGE_KEY) {
+        setAdminFollowUps(readBookingFollowUps());
+      }
+    };
+    const handleStorage = (event: StorageEvent) => refreshCustomerData(event);
+    const handleLocalBookingChange = () => refreshCustomerData();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") refreshCustomerData();
+    };
+
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener(ADMIN_BOOKINGS_CHANGED_EVENT, handleLocalBookingChange);
+    window.addEventListener(ADMIN_FOLLOW_UPS_CHANGED_EVENT, handleLocalBookingChange);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(ADMIN_BOOKINGS_CHANGED_EVENT, handleLocalBookingChange);
+      window.removeEventListener(ADMIN_FOLLOW_UPS_CHANGED_EVENT, handleLocalBookingChange);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (themeInitialized) {
+      window.localStorage.setItem(ADMIN_THEME_STORAGE_KEY, theme);
+    }
+  }, [theme, themeInitialized]);
+
+  useEffect(() => {
+    const refreshWishlist = () => setWishlistLeaderboard(getTopWishlistDestinations(10));
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === WISHLIST_RANKING_STORAGE_KEY) {
+        refreshWishlist();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") refreshWishlist();
+    };
+
+    refreshWishlist();
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener(WISHLIST_RANKING_EVENT, refreshWishlist);
+    window.addEventListener("focus", refreshWishlist);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener(WISHLIST_RANKING_EVENT, refreshWishlist);
+      window.removeEventListener("focus", refreshWishlist);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [activeTab]);
+
+  const notify = (message: string, kind: "success" | "error" = "success") => {
+    setToast(message);
+    setToastKind(kind);
+    setTimeout(() => setToast(""), 3000);
+  };
+
+  const startProfileEditing = () => {
+    setProfileDraft(userProfile);
+    setProfileErrors({});
+    setIsProfileEditing(true);
+  };
+
+  const discardProfileChanges = () => {
+    setProfileDraft(userProfile);
+    setProfileErrors({});
+    setIsProfileEditing(false);
+  };
+
+  const updateProfileDraft = (field: keyof ProfileErrors, value: string) => {
+    setProfileDraft((current) => ({ ...current, [field]: value }));
+    setProfileErrors((current) => ({ ...current, [field]: undefined }));
+  };
+
+  const saveProfileChanges = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = profileDraft.name.trim();
+    const email = profileDraft.email.trim();
+    const phone = profileDraft.phone.trim();
+    const phoneDigits = phone.replace(/\D/g, "").length;
+    const errors: ProfileErrors = {};
+
+    if (!name) errors.name = "Enter your full name.";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = "Enter a valid email address.";
+    if (!/^\+?[0-9\s().-]+$/.test(phone) || phoneDigits < 7 || phoneDigits > 15) {
+      errors.phone = "Enter a valid phone number with 7 to 15 digits.";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setProfileErrors(errors);
+      notify("Please correct the highlighted fields before saving.", "error");
+      return;
+    }
+
+    const updatedProfile = { ...profileDraft, name, email, phone };
+    updateProfile(updatedProfile);
+    setProfileDraft(updatedProfile);
+    setProfileErrors({});
+    setIsProfileEditing(false);
+    notify("Your profile changes have been saved.");
+  };
+
+  const handleConfirmBooking = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!bookingModal) return;
+    addBooking({
+      destination: bookingModal.name,
+      packageTitle: `${bookingModal.country} Signature Experience`,
+      date: tripDate,
+      guests,
+      price: bookingModal.price,
+    });
+    setBookingModal(null);
+    setActiveTab("bookings");
+    notify(`Luxury trip to ${bookingModal.name} booked.`);
+  };
+
+  const filteredDestinations = LUXURY_DESTINATIONS.filter(
+    (destination) =>
+      (category === "All" || destination.category === category) &&
+      `${destination.name} ${destination.country}`
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+  );
+  const bookingsById = new Map<string, AdminBooking>();
+  for (const booking of legacyBookings) bookingsById.set(booking.id, booking);
+  for (const booking of bookings) {
+    bookingsById.set(booking.id, { ...bookingsById.get(booking.id), ...booking });
+  }
+  const allBookings = Array.from(bookingsById.values()).filter(
+    (booking) => booking.customerName?.trim() || booking.email?.trim() || booking.phone?.trim(),
+  );
+  const customersByIdentity = new Map<string, CustomerDirectoryEntry>();
+  for (const customer of storedCustomers) {
+    const identity = customer.email.trim().toLowerCase() || customer.phone.trim();
+    if (identity) customersByIdentity.set(identity, { ...customer });
+  }
+  for (const booking of allBookings) {
+    const identity = booking.email?.trim().toLowerCase() || booking.phone?.trim();
+    if (!identity) continue;
+    const existing = customersByIdentity.get(identity);
+    customersByIdentity.set(identity, {
+      name: booking.customerName || existing?.name || "Customer",
+      email: booking.email || existing?.email || "",
+      phone: booking.phone || existing?.phone || "",
+      signedUpAt: existing?.signedUpAt || booking.bookedAt || "",
+      bookingCount: (existing?.bookingCount ?? 0) + 1,
+    });
+  }
+  const customerDirectory = Array.from(customersByIdentity.values()).sort((first, second) =>
+    first.name.localeCompare(second.name),
+  );
+  const getAdminStatus = (bookingId: string) =>
+    adminFollowUps[bookingId]?.status ?? "Pending Follow-up";
+  const pendingFollowUps = allBookings.filter(
+    (booking) => getAdminStatus(booking.id) === "Pending Follow-up",
+  );
+  const confirmedTrips = allBookings.filter(
+    (booking) => getAdminStatus(booking.id) === "Confirmed",
+  ).length;
+  const topWishlistedPlace = wishlistLeaderboard.find((entry) => entry.totalLikes > 0);
+  const updateBookingFollowUp = (bookingId: string, updates: Partial<BookingFollowUp>) => {
+    const booking = allBookings.find((item) => item.id === bookingId);
+    const currentStatus = getAdminStatus(bookingId);
+    if (
+      updates.status === "Confirmed" &&
+      currentStatus !== "Confirmed" &&
+      booking &&
+      !canSetConfirmed(currentStatus, getPaymentStatus(booking))
+    ) {
+      notify("Advance not received yet.", "error");
+      return;
+    }
+
+    if (updates.status === "Confirmed" && currentStatus !== "Confirmed" && booking) {
+      const confirmedAt = new Date().toISOString();
+      updateCustomerBooking(bookingId, (current) => ({
+        ...current,
+        statusHistory: [...(current.statusHistory ?? []), { status: "Confirmed", at: confirmedAt }],
+      }));
+    }
+    const nextFollowUps = {
+      ...adminFollowUps,
+      [bookingId]: {
+        status: getAdminStatus(bookingId),
+        note: adminFollowUps[bookingId]?.note ?? "",
+        ...updates,
+      },
+    };
+    window.localStorage.setItem(ADMIN_FOLLOW_UP_STORAGE_KEY, JSON.stringify(nextFollowUps));
+    setAdminFollowUps(nextFollowUps);
+    window.dispatchEvent(new Event(ADMIN_FOLLOW_UPS_CHANGED_EVENT));
+  };
+  const updatePaymentStatus = (
+    booking: AdminBooking,
+    nextStatus: PaymentStatus,
+    updates: Partial<CustomerBookingRecord>,
+  ) => {
+    try {
+      const currentStatus = getPaymentStatus(booking);
+      const paymentStatus = transitionPaymentStatus(currentStatus, nextStatus);
+      updateCustomerBooking(booking.id, (current) => ({
+        ...current,
+        ...updates,
+        paymentStatus,
+      }));
+      notify(`Payment status updated to ${paymentStatus.replaceAll("_", " ")}.`);
+    } catch (caught) {
+      notify(
+        caught instanceof Error ? caught.message : "Could not update payment status.",
+        "error",
+      );
+    }
+  };
+  const markAdvanceReceived = (booking: AdminBooking) => {
+    const currentStatus = getPaymentStatus(booking);
+    if (currentStatus !== "advance_pending" && currentStatus !== "advance_submitted") {
+      notify("Advance can only be marked received while pending or submitted.", "error");
+      return;
+    }
+    if (!window.confirm(`Confirm that the advance for booking ${booking.id} was received?`)) return;
+    updatePaymentStatus(booking, "advance_received", {
+      advanceReceivedAt: new Date().toISOString(),
+      advanceReference: advanceReferences[booking.id]?.trim() || booking.advanceReference || "",
+    });
+  };
+  const markBalanceReceived = (booking: AdminBooking) => {
+    if (getPaymentStatus(booking) !== "advance_received") {
+      notify("The balance can be marked received only after the advance.", "error");
+      return;
+    }
+    if (!window.confirm(`Confirm that the balance for booking ${booking.id} was received?`)) return;
+    updatePaymentStatus(booking, "fully_paid", {
+      balanceReceivedAt: new Date().toISOString(),
+    });
+  };
+  const approveCancellation = (booking: AdminBooking) => {
+    if (!booking.cancellationRequest || booking.cancellationRequest.status !== "requested") return;
+    if (!window.confirm(`Approve cancellation for booking ${booking.id}?`)) return;
+    updateCustomerBooking(booking.id, (current) => ({
+      ...current,
+      status: "Cancelled",
+      cancellationRequest: { ...current.cancellationRequest!, status: "approved" },
+    }));
+    updateBookingFollowUp(booking.id, { status: "Cancelled" });
+    notify(`Cancellation approved for booking ${booking.id}.`);
+  };
+  const rejectCancellation = (booking: AdminBooking) => {
+    if (!booking.cancellationRequest || booking.cancellationRequest.status !== "requested") return;
+    if (!window.confirm(`Reject the cancellation request for booking ${booking.id}?`)) return;
+    updateCustomerBooking(booking.id, (current) => ({
+      ...current,
+      cancellationRequest: { ...current.cancellationRequest!, status: "rejected" },
+    }));
+    notify(`Cancellation request rejected for booking ${booking.id}.`);
+  };
+  const markRefundSent = (booking: AdminBooking) => {
+    const request = booking.cancellationRequest;
+    if (!request?.refundEligible || request.refundAmount <= 0) {
+      notify("This cancellation is not eligible for a refund.", "error");
+      return;
+    }
+    if (!window.confirm(`Confirm refund of ${money(request.refundAmount)} for ${booking.id}?`)) {
+      return;
+    }
+    const refundReference = refundReferences[booking.id]?.trim();
+    updateCustomerBooking(booking.id, (current) => ({
+      ...current,
+      cancellationRequest: {
+        ...current.cancellationRequest!,
+        status: "refund_sent",
+        refundSentAt: new Date().toISOString(),
+        ...(refundReference ? { refundReference } : {}),
+      },
+    }));
+    notify(`Refund recorded for booking ${booking.id}.`);
+  };
+  const visibleBookings = allBookings.filter(
+    (booking) => paymentFilter === "all" || getPaymentStatus(booking) === paymentFilter,
+  );
+  useEffect(() => {
+    const processReminders = () => {
+      try {
+        processTripReminderNotifications(
+          allBookings
+            .filter((booking) => /^\d{4}-\d{2}-\d{2}$/.test(booking.date))
+            .map(({ id, destination, date }) => ({ id, destination, date })),
+          adminFollowUps,
+        );
+      } catch (caught) {
+        notify(
+          caught instanceof Error ? caught.message : "Could not check trip reminders.",
+          "error",
+        );
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") processReminders();
+    };
+    processReminders();
+    window.addEventListener("focus", processReminders);
+    window.addEventListener(BOOKINGS_CHANGED_EVENT, processReminders);
+    window.addEventListener(ADMIN_FOLLOW_UPS_CHANGED_EVENT, processReminders);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("focus", processReminders);
+      window.removeEventListener(BOOKINGS_CHANGED_EVENT, processReminders);
+      window.removeEventListener(ADMIN_FOLLOW_UPS_CHANGED_EVENT, processReminders);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [allBookings, adminFollowUps]);
+  const openBooking = (destination: LuxuryDestination) => setBookingModal(destination);
+  const pageHeading =
+    activeTab === "explore"
+      ? "Explore destinations"
+      : activeTab === "packages"
+        ? "Packages & Destinations"
+        : activeTab === "bookings"
+          ? "Customer Bookings"
+          : activeTab === "customers"
+            ? "Customers"
+            : activeTab === "wishlist"
+              ? "Wishlist Analytics"
+              : activeTab === "reviews"
+                ? "Travel journal"
+                : activeTab === "profile"
+                  ? "Admin Profile"
+                  : activeTab === "settings"
+                    ? "Settings"
+                    : "Dashboard";
+
+  return (
+    <AdminLayout
+      activeTab={activeTab}
+      setActiveTab={setActiveTab}
+      onLogout={onLogout}
+      theme={theme}
+      pendingBookingCount={pendingFollowUps.length}
+      pageTitle={pageHeading}
+    >
+      <div className="mx-auto max-w-[1440px] space-y-7">
+        {toast && (
+          <div
+            role={toastKind === "error" ? "alert" : "status"}
+            className={`fixed bottom-5 right-5 z-[60] flex items-center gap-2 rounded-xl px-5 py-3 shadow-xl ${
+              toastKind === "error"
+                ? "border border-rose-800 bg-rose-700 text-white"
+                : "border border-[#C5A46D]/40 bg-[#142B3B] text-white"
+            }`}
+          >
+            {toastKind === "error" ? (
+              <CircleAlert className="h-4 w-4" />
+            ) : (
+              <CheckCircle className="h-4 w-4 text-[#D9BF8C]" />
+            )}
+            <span className="text-sm font-medium">{toast}</span>
+          </div>
+        )}
+
+        {activeTab === "dashboard" && (
+          <section className="space-y-7">
+            <div className="grid gap-6 xl:grid-cols-[1.35fr_0.65fr]">
+              <div className="relative isolate min-h-[310px] overflow-hidden rounded-[1.75rem] bg-[#142B3B] p-7 text-white shadow-[0_25px_60px_-35px_rgba(20,43,59,0.8)] sm:p-10">
+                <img
+                  src={
+                    LUXURY_DESTINATIONS.find((destination) => destination.id === "maldives")?.image
+                  }
+                  alt=""
+                  onError={handleDestinationImageError}
+                  className="absolute inset-0 -z-20 h-full w-full object-cover opacity-25"
+                />
+                <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#142B3B] via-[#142B3B]/90 to-[#142B3B]/30" />
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 280 280"
+                  className="pointer-events-none absolute right-[-24px] top-1/2 hidden h-64 w-64 -translate-y-1/2 text-[#C5A46D]/25 lg:block"
+                >
+                  <circle
+                    cx="140"
+                    cy="140"
+                    r="118"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="0.8"
+                  />
+                  <circle
+                    cx="140"
+                    cy="140"
+                    r="104"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="0.5"
+                  />
+                  <circle
+                    cx="140"
+                    cy="140"
+                    r="72"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="0.6"
+                  />
+                  <path
+                    d="M140 16 153 127 264 140 153 153 140 264 127 153 16 140 127 127Z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.1"
+                  />
+                  <path
+                    d="m140 54 9 77 77 9-77 9-9 77-9-77-77-9 77-9Z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="0.8"
+                  />
+                  <path
+                    d="M140 22v18m0 200v18M22 140h18m200 0h18"
+                    stroke="currentColor"
+                    strokeWidth="1"
+                  />
+                  <circle cx="140" cy="140" r="5" fill="currentColor" />
+                </svg>
+                <div className="relative z-10 max-w-2xl lg:max-w-[56%]">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[#C5A46D]/40 bg-white/5 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#E4C98F]">
+                    <Sparkles className="h-3.5 w-3.5" /> The art of travelling well
+                  </span>
+                  <h1 className="mt-5 font-display text-3xl font-semibold leading-tight sm:text-5xl">
+                    Welcome back, Dharsini.
+                  </h1>
+                  <p className="mt-3 max-w-lg text-sm leading-6 text-white/75 sm:text-base">
+                    Manage incoming travel bookings, follow up with customers, and track
+                    top-performing destinations.
+                  </p>
+                  <div className="mt-7 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("bookings")}
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#C5A46D] px-5 py-3 text-sm font-bold text-[#142B3B] transition hover:bg-[#D5B980]"
+                    >
+                      Review Booking Requests <ArrowRight className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("wishlist")}
+                      className="rounded-xl border border-white/25 px-5 py-3 text-sm font-semibold text-white transition hover:bg-white/10"
+                    >
+                      View Top Wishlisted
+                    </button>
+                  </div>
+                </div>
+                <aside className="relative z-10 mt-8 w-full max-w-[320px] overflow-hidden rounded-2xl border border-white/15 bg-[#142B3B]/70 p-4 shadow-xl backdrop-blur-md lg:absolute lg:right-6 lg:top-1/2 lg:mt-0 lg:w-[190px] lg:-translate-y-1/2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#E4C98F]">
+                      Follow-up queue
+                    </p>
+                    <span className="rounded-full border border-[#C5A46D]/30 px-2 py-0.5 text-[9px] font-semibold text-white/75">
+                      {pendingFollowUps.length} pending
+                    </span>
+                  </div>
+                  <h2 className="mt-3 font-display text-lg font-semibold leading-tight text-white">
+                    {pendingFollowUps[0]?.customerName || "All caught up"}
+                  </h2>
+                  <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/65">
+                    {pendingFollowUps[0]
+                      ? `${pendingFollowUps[0].destination} · ${pendingFollowUps[0].packageTitle}`
+                      : "New customer requests will appear here."}
+                  </p>
+                  {pendingFollowUps[0] ? (
+                    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/10 pt-3 text-[10px] text-white/75">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CalendarDays className="h-3.5 w-3.5 text-[#E4C98F]" />
+                        {formatBookingDate(pendingFollowUps[0].date)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 text-[#E4C98F]" />
+                        {pendingFollowUps[0].guests} guests
+                      </span>
+                    </div>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("bookings")}
+                    className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#E4C98F] transition hover:text-white"
+                  >
+                    Review requests
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </aside>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 xl:grid-cols-1">
+                {[
+                  {
+                    label: "Pending Follow-ups",
+                    value: pendingFollowUps.length,
+                    icon: CalendarDays,
+                  },
+                  {
+                    label: "Confirmed Trips",
+                    value: confirmedTrips,
+                    icon: CheckCircle,
+                  },
+                  {
+                    label: "Total Customers",
+                    value: customerDirectory.length,
+                    icon: Users,
+                  },
+                  {
+                    label: "Top Wishlisted Places",
+                    value: topWishlistedPlace?.name ?? "No rankings",
+                    detail: topWishlistedPlace
+                      ? `${topWishlistedPlace.totalLikes.toLocaleString()} likes`
+                      : "No likes yet",
+                    icon: Heart,
+                  },
+                ].map((stat) => {
+                  const Icon = stat.icon;
+                  return (
+                    <article
+                      key={stat.label}
+                      className="rounded-2xl border border-[#E8E2D6] bg-white p-4 shadow-sm sm:p-5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-slate-500">{stat.label}</p>
+                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5F2EA] text-[#9A8054]">
+                          <Icon className="h-4 w-4" />
+                        </span>
+                      </div>
+                      <p className="mt-2 truncate font-display text-3xl font-semibold text-[#142B3B]">
+                        {stat.value}
+                      </p>
+                      {"detail" in stat && (
+                        <p className="mt-1 text-xs text-slate-400">{stat.detail}</p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+
+            <section className="rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EEE9DF] pb-4">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A8054]">
+                    Operations queue
+                  </p>
+                  <h2 className="mt-1 font-display text-xl font-semibold text-[#142B3B]">
+                    Recent Booking Requests Needing Follow-Up
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("bookings")}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#80683F] hover:text-[#142B3B]"
+                >
+                  All bookings <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {pendingFollowUps.length === 0 ? (
+                <p className="py-7 text-center text-sm text-slate-500">
+                  No booking requests are waiting for follow-up.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#EEE9DF]">
+                  {pendingFollowUps.slice(0, 5).map((booking) => (
+                    <button
+                      key={booking.id}
+                      type="button"
+                      onClick={() => setActiveTab("bookings")}
+                      className="flex w-full flex-wrap items-center justify-between gap-3 py-4 text-left transition hover:bg-[#FBFAF7]"
+                    >
+                      <span>
+                        <span className="block font-semibold text-[#142B3B]">
+                          {booking.customerName || "Customer details unavailable"}
+                        </span>
+                        <span className="mt-1 block text-xs text-slate-500">
+                          {booking.destination} · {booking.packageTitle}
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-3 text-xs text-slate-500">
+                        {formatBookedAt(booking.bookedAt)}
+                        <ArrowRight className="h-4 w-4 text-[#9A8054]" />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          </section>
+        )}
+
+        {activeTab === "explore" && (
+          <section className="space-y-6">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+                Find your somewhere
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
+                Explore destinations
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                A considered collection of places worth travelling for.
+              </p>
+            </div>
+            <div className="flex flex-col gap-4 rounded-2xl border border-[#E8E2D6] bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+              <label className="relative block w-full lg:max-w-sm">
+                <span className="sr-only">Search destinations</span>
+                <Compass className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A8054]" />
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search a place or country"
+                  className="w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] py-3 pl-11 pr-4 text-sm outline-none transition focus:border-[#C5A46D] focus:ring-4 focus:ring-[#C5A46D]/15"
+                />
+              </label>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {CATEGORY_FILTERS.map((filter) => (
+                  <button
+                    key={filter}
+                    type="button"
+                    onClick={() => setCategory(filter)}
+                    className={`whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold transition ${
+                      category === filter
+                        ? "bg-[#142B3B] text-white"
+                        : "border border-[#E8E2D6] bg-white text-slate-600 hover:border-[#C5A46D] hover:text-[#142B3B]"
+                    }`}
+                  >
+                    {filter}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {filteredDestinations.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D8CEBC] bg-white p-10 text-center text-sm text-slate-500">
+                No destinations match that search. Try another place or category.
+              </div>
+            ) : (
+              <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                {filteredDestinations.map((destination) => (
+                  <DestinationCard
+                    key={destination.id}
+                    destination={destination}
+                    saved={wishlist.includes(destination.name)}
+                    onToggleWishlist={() => toggleWishlist(destination.name)}
+                    onBook={() => openBooking(destination)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "packages" && (
+          <section className="space-y-6">
+            <div className="overflow-hidden rounded-[1.6rem] bg-[#142B3B] p-6 text-white sm:p-8">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#E4C98F]">
+                Operations catalog
+              </p>
+              <div className="mt-2 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+                <div>
+                  <h1 className="font-display text-3xl font-semibold sm:text-4xl">
+                    Packages & Destinations
+                  </h1>
+                  <p className="mt-2 max-w-xl text-sm leading-6 text-white/70">
+                    Review available destinations and the curated packages associated with each.
+                  </p>
+                </div>
+                <p className="text-sm text-[#E4C98F]">
+                  {filteredDestinations.length} catalog destinations
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <label className="sr-only" htmlFor="package-search">
+                Search destinations and packages
+              </label>
+              <input
+                id="package-search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search the destination catalog"
+                className="w-full rounded-xl border border-[#E8E2D6] bg-white px-4 py-3 text-sm outline-none focus:border-[#C5A46D] sm:max-w-sm"
+              />
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {CATEGORY_FILTERS.map((filter) => (
+                  <button
+                    key={filter}
+                    type="button"
+                    onClick={() => setCategory(filter)}
+                    className={`whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold ${
+                      category === filter
+                        ? "bg-[#C5A46D] text-[#142B3B]"
+                        : "border border-[#E8E2D6] bg-white text-slate-600"
+                    }`}
+                  >
+                    {filter}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-4">
+              {filteredDestinations.map((destination) => (
+                <article
+                  key={destination.id}
+                  className="grid overflow-hidden rounded-2xl border border-[#E8E2D6] bg-white shadow-sm md:grid-cols-[260px_1fr]"
+                >
+                  <div className="relative min-h-52 bg-[#E8E2D6] md:min-h-0">
+                    <img
+                      src={destination.image}
+                      alt={destination.name}
+                      loading="lazy"
+                      onError={handleDestinationImageError}
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="flex flex-col justify-between gap-5 p-5 sm:p-6 md:flex-row md:items-center">
+                    <div className="max-w-xl">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A8054]">
+                          {destination.country}
+                        </span>
+                        <span className="text-slate-300">·</span>
+                        <span className="text-xs text-slate-500">{destination.category}</span>
+                        <span className="flex items-center gap-1 text-xs text-slate-500">
+                          <Star className="h-3 w-3 fill-[#C5A46D] text-[#C5A46D]" />{" "}
+                          {destination.rating.toFixed(1)}
+                        </span>
+                      </div>
+                      <h2 className="mt-2 font-display text-2xl font-semibold text-[#142B3B]">
+                        {destination.country} Signature Experience
+                      </h2>
+                      <p className="mt-2 text-sm leading-6 text-slate-500">{destination.desc}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center justify-between gap-5 border-t border-[#EEE9DF] pt-4 md:block md:border-0 md:pt-0 md:text-right">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                          Starting from
+                        </p>
+                        <p className="mt-1 font-display text-xl font-semibold text-[#142B3B]">
+                          {destination.price}
+                        </p>
+                      </div>
+                      <p className="mt-2 text-xs font-semibold text-[#80683F]">
+                        {destination.days}-day curated package
+                      </p>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "bookings" && (
+          <section className="space-y-6">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+                Public website reservations
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
+                Customer Bookings
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                Review booking details, contact travelers, and track follow-up status.
+              </p>
+            </div>
+            <label className="block max-w-sm">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                Payment status
+              </span>
+              <select
+                aria-label="Payment status filter"
+                value={paymentFilter}
+                onChange={(event) => setPaymentFilter(event.target.value as "all" | PaymentStatus)}
+                className="mt-1.5 w-full rounded-xl border border-[#E8E2D6] bg-white px-3 py-2.5 text-sm text-[#142B3B]"
+              >
+                <option value="all">All</option>
+                <option value="advance_pending">Advance pending</option>
+                <option value="advance_submitted">Submitted</option>
+                <option value="advance_received">Advance received</option>
+                <option value="fully_paid">Fully paid</option>
+              </select>
+            </label>
+            {allBookings.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D8CEBC] bg-white p-10 text-center">
+                <CalendarDays className="mx-auto h-8 w-8 text-[#C5A46D]" />
+                <p className="mt-3 font-semibold text-[#142B3B]">No bookings yet</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Customer booking requests from the public website will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {visibleBookings.length === 0 ? (
+                  <p className="rounded-2xl bg-white p-5 text-sm text-slate-500">
+                    No bookings match this payment status.
+                  </p>
+                ) : (
+                  visibleBookings.map((booking) => {
+                    const paymentStatus = getPaymentStatus(booking);
+                    const adminStatus = getAdminStatus(booking.id);
+                    const canConfirm = canSetConfirmed(adminStatus, paymentStatus);
+                    const daysBeforeTravel = /^\d{4}-\d{2}-\d{2}$/.test(booking.date)
+                      ? getDaysBeforeTravel(booking.date)
+                      : -1;
+                    const contactMessage = `Hello ${booking.customerName || "there"}, thank you for booking ${booking.destination} for ${formatBookingDate(booking.date)}. We are reviewing your trip details and will be in touch.`;
+                    const paymentMessage = `Hello ${booking.customerName || "there"}, please pay the advance of ${money(booking.advanceAmount ?? 0)} for ${booking.destination} to ${settings.upiId || "our UPI ID"}. Your booking will be confirmed after payment verification.`;
+                    const confirmationMessage = `Your booking for ${booking.destination} is confirmed for ${formatBookingDate(booking.date)} for ${booking.guests} traveller(s). Total: ${money(booking.totalAmount ?? 0)}. Balance due after the trip: ${money(booking.balanceAmount ?? 0)}.`;
+                    const reminderMessage = `Reminder: your trip to ${booking.destination} starts in ${daysBeforeTravel} days on ${formatBookingDate(booking.date)}. Payment status: ${paymentStatus.replaceAll("_", " ")}.`;
+                    const contactHref = buildWhatsAppLink(booking.phone, contactMessage);
+                    const paymentHref = buildWhatsAppLink(booking.phone, paymentMessage);
+                    const confirmationHref = buildWhatsAppLink(booking.phone, confirmationMessage);
+                    const reminderHref =
+                      daysBeforeTravel >= 0 && booking.status !== "Cancelled"
+                        ? buildWhatsAppLink(booking.phone, reminderMessage)
+                        : null;
+                    const cancellation = booking.cancellationRequest;
+                    return (
+                      <article
+                        key={booking.id}
+                        className="rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-6"
+                      >
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs font-semibold text-slate-400">
+                                {booking.id}
+                              </span>
+                              <span className="rounded-full bg-[#F5F2EA] px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-[#80683F]">
+                                {getAdminStatus(booking.id)}
+                              </span>
+                            </div>
+                            <h2 className="mt-2 font-display text-xl font-semibold text-[#142B3B]">
+                              {booking.destination}
+                            </h2>
+                            <p className="mt-1 text-sm text-slate-500">{booking.packageTitle}</p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {booking.phone && (
+                              <a
+                                href={`tel:${booking.phone.replace(/[^\d+]/g, "")}`}
+                                className="inline-flex items-center gap-2 rounded-xl border border-[#E8E2D6] px-3.5 py-2.5 text-xs font-semibold text-[#142B3B] transition hover:border-[#C5A46D]"
+                              >
+                                <Phone className="h-3.5 w-3.5" /> Call
+                              </a>
+                            )}
+                            {contactHref && (
+                              <a
+                                href={contactHref}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-[#267044] transition hover:bg-[#D9EDDE]"
+                              >
+                                WhatsApp
+                              </a>
+                            )}
+                            {adminStatus === "Contacted" &&
+                              (paymentHref ? (
+                                <a
+                                  href={paymentHref}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-[#267044] hover:bg-[#D9EDDE]"
+                                >
+                                  Send WhatsApp payment request
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="cursor-not-allowed rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-400"
+                                >
+                                  Send WhatsApp payment request
+                                </button>
+                              ))}
+                            {adminStatus === "Confirmed" &&
+                              (confirmationHref ? (
+                                <a
+                                  href={confirmationHref}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-[#267044] hover:bg-[#D9EDDE]"
+                                >
+                                  Send WhatsApp confirmation
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="cursor-not-allowed rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-400"
+                                >
+                                  Send WhatsApp confirmation
+                                </button>
+                              ))}
+                            {reminderHref ? (
+                              <a
+                                href={reminderHref}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-[#267044] hover:bg-[#D9EDDE]"
+                              >
+                                Send WhatsApp reminder
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                className="cursor-not-allowed rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-400"
+                              >
+                                Send WhatsApp reminder
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="mt-5 grid gap-x-6 gap-y-4 border-t border-[#EEE9DF] pt-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Customer name
+                            </p>
+                            <p className="mt-1 font-medium text-[#142B3B]">
+                              {booking.customerName || "Not provided"}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Email
+                            </p>
+                            <p className="mt-1 break-all font-medium text-[#142B3B]">
+                              {booking.email || "Not provided"}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Phone number
+                            </p>
+                            <p className="mt-1 font-medium text-[#142B3B]">
+                              {booking.phone || "Not provided"}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Booked place / package
+                            </p>
+                            <p className="mt-1 font-medium text-[#142B3B]">
+                              {booking.destination} · {booking.packageTitle}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Travel date
+                            </p>
+                            <p className="mt-1 flex items-center gap-2 font-medium text-[#142B3B]">
+                              <CalendarDays className="h-4 w-4 text-[#9A8054]" />
+                              {formatBookingDate(booking.date)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Guests
+                            </p>
+                            <p className="mt-1 flex items-center gap-2 font-medium text-[#142B3B]">
+                              <Users className="h-4 w-4 text-[#9A8054]" />
+                              {booking.guests}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Booked date &amp; time
+                            </p>
+                            <p className="mt-1 font-medium text-[#142B3B]">
+                              {formatBookedAt(booking.bookedAt)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Total cost
+                            </p>
+                            <p className="mt-1 font-semibold text-[#142B3B]">
+                              {booking.totalCost || booking.price}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Payment status
+                            </p>
+                            <p className="mt-1 break-words font-semibold text-[#142B3B]">
+                              {paymentStatus.replaceAll("_", " ")}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Advance amount
+                            </p>
+                            <p className="mt-1 font-semibold text-[#142B3B]">
+                              {money(booking.advanceAmount ?? 0)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              Balance amount
+                            </p>
+                            <p className="mt-1 font-semibold text-[#142B3B]">
+                              {money(booking.balanceAmount ?? 0)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                              UTR / reference number
+                            </p>
+                            <p className="mt-1 break-all font-medium text-[#142B3B]">
+                              {booking.advanceReference || "Not provided"}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="mt-5 space-y-4 border-t border-[#EEE9DF] pt-4">
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                            <label className="block min-w-0 flex-1 sm:max-w-sm">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                Admin-recorded UTR (optional)
+                              </span>
+                              <input
+                                type="text"
+                                value={advanceReferences[booking.id] ?? ""}
+                                onChange={(event) =>
+                                  setAdvanceReferences((current) => ({
+                                    ...current,
+                                    [booking.id]: event.target.value,
+                                  }))
+                                }
+                                placeholder="Enter reference if customer shared one"
+                                className="mt-2 w-full min-w-0 rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-2.5 text-sm text-[#142B3B]"
+                              />
+                            </label>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={
+                                  paymentStatus !== "advance_pending" &&
+                                  paymentStatus !== "advance_submitted"
+                                }
+                                onClick={() => markAdvanceReceived(booking)}
+                                className="rounded-xl bg-[#142B3B] px-3.5 py-2.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+                              >
+                                Mark advance received
+                              </button>
+                              <button
+                                type="button"
+                                disabled={paymentStatus !== "advance_received"}
+                                onClick={() => markBalanceReceived(booking)}
+                                className="rounded-xl border border-[#E8E2D6] px-3.5 py-2.5 text-xs font-semibold text-[#142B3B] disabled:cursor-not-allowed disabled:text-slate-400"
+                              >
+                                Mark balance received
+                              </button>
+                            </div>
+                          </div>
+                          {cancellation && (
+                            <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                              <div>
+                                <span className="inline-flex rounded-full bg-amber-100 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                                  Cancellation {cancellation.status}
+                                </span>
+                                {cancellation.status === "requested" && (
+                                  <p className="mt-2 text-sm text-amber-900">
+                                    Cancellation requested · {cancellation.daysBeforeTravel} days
+                                    before travel · Refund: {money(cancellation.refundAmount)}
+                                  </p>
+                                )}
+                                <p className="mt-1 break-words text-xs text-amber-900">
+                                  Reason: {cancellation.reason}
+                                </p>
+                                {cancellation.refundReference && (
+                                  <p className="mt-1 break-all text-xs text-amber-900">
+                                    Refund reference: {cancellation.refundReference}
+                                  </p>
+                                )}
+                              </div>
+                              {cancellation.status === "requested" && (
+                                <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                                  <button
+                                    type="button"
+                                    onClick={() => approveCancellation(booking)}
+                                    className="rounded-lg bg-[#142B3B] px-3 py-2 text-xs font-semibold text-white"
+                                  >
+                                    Approve cancellation
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => rejectCancellation(booking)}
+                                    className="rounded-lg border border-amber-300 px-3 py-2 text-xs font-semibold text-amber-900"
+                                  >
+                                    Reject request
+                                  </button>
+                                </div>
+                              )}
+                              {cancellation.refundEligible &&
+                                cancellation.refundAmount > 0 &&
+                                cancellation.status !== "refund_sent" && (
+                                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                                    <input
+                                      type="text"
+                                      aria-label="Optional refund UPI reference"
+                                      value={refundReferences[booking.id] ?? ""}
+                                      onChange={(event) =>
+                                        setRefundReferences((current) => ({
+                                          ...current,
+                                          [booking.id]: event.target.value,
+                                        }))
+                                      }
+                                      placeholder="Optional refund reference"
+                                      className="min-w-0 flex-1 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => markRefundSent(booking)}
+                                      className="rounded-lg bg-amber-800 px-3 py-2 text-xs font-semibold text-white"
+                                    >
+                                      Mark refund sent
+                                    </button>
+                                  </div>
+                                )}
+                            </div>
+                          )}
+                        </div>
+                        <div className="mt-5 grid gap-4 border-t border-[#EEE9DF] pt-4 sm:grid-cols-[minmax(180px,0.4fr)_minmax(0,1fr)]">
+                          <label className="block">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                              Admin status
+                            </span>
+                            <select
+                              aria-label={`Admin status for ${booking.customerName || booking.id}`}
+                              value={adminStatus}
+                              aria-describedby={
+                                !canConfirm ? `confirm-lock-${booking.id}` : undefined
+                              }
+                              onChange={(event) =>
+                                updateBookingFollowUp(booking.id, {
+                                  status: event.target.value as AdminFollowUpStatus,
+                                })
+                              }
+                              className="mt-2 w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-2.5 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D]"
+                            >
+                              {ADMIN_FOLLOW_UP_STATUSES.map((status) => (
+                                <option
+                                  key={status}
+                                  value={status}
+                                  disabled={status === "Confirmed" && !canConfirm}
+                                >
+                                  {status}
+                                </option>
+                              ))}
+                            </select>
+                            {!canConfirm && (
+                              <p
+                                id={`confirm-lock-${booking.id}`}
+                                className="mt-1 text-xs text-rose-700"
+                              >
+                                Advance not received yet
+                              </p>
+                            )}
+                          </label>
+                          <label className="block">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                              Admin Follow-up Note
+                            </span>
+                            <input
+                              type="text"
+                              aria-label={`Admin Follow-up Note for ${booking.customerName || booking.id}`}
+                              value={adminFollowUps[booking.id]?.note ?? ""}
+                              onChange={(event) =>
+                                updateBookingFollowUp(booking.id, { note: event.target.value })
+                              }
+                              placeholder="Record the latest customer follow-up"
+                              className="mt-2 w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-2.5 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D]"
+                            />
+                          </label>
+                        </div>
+                      </article>
+                    );
+                  })
+                )}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "customers" && (
+          <section className="space-y-6">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+                Registered customer directory
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">Customers</h1>
+              <p className="mt-2 text-sm text-slate-500">
+                Customer records and booking contacts saved from the public website.
+              </p>
+            </div>
+            {customerDirectory.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D8CEBC] bg-white p-10 text-center">
+                <Users className="mx-auto h-8 w-8 text-[#C5A46D]" />
+                <p className="mt-3 font-semibold text-[#142B3B]">No registered customers yet</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  Customer details will appear here after a website booking.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-2xl border border-[#E8E2D6] bg-white shadow-sm">
+                <div className="hidden grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] gap-4 border-b border-[#EEE9DF] bg-[#FBFAF7] px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 md:grid">
+                  <span>Customer</span>
+                  <span>Contact</span>
+                  <span>Registered</span>
+                  <span>Bookings</span>
+                </div>
+                <div className="divide-y divide-[#EEE9DF]">
+                  {customerDirectory.map((customer) => (
+                    <article
+                      key={customer.email || customer.phone}
+                      className="grid gap-3 px-5 py-4 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-center md:gap-4"
+                    >
+                      <div>
+                        <h2 className="font-semibold text-[#142B3B]">{customer.name}</h2>
+                        <p className="mt-1 text-xs text-slate-400">
+                          {customer.email || "Email not provided"}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+                        {customer.phone ? (
+                          <a
+                            href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`}
+                            className="inline-flex items-center gap-1.5 hover:text-[#80683F]"
+                          >
+                            <Phone className="h-3.5 w-3.5" />
+                            {customer.phone}
+                          </a>
+                        ) : (
+                          <span>Phone not provided</span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        {customer.signedUpAt ? formatBookedAt(customer.signedUpAt) : "Not recorded"}
+                      </p>
+                      <p className="text-sm font-semibold text-[#142B3B]">
+                        {customer.bookingCount}
+                      </p>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === "wishlist" && (
+          <section className="space-y-6" aria-live="polite">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+                Live public wishlist ranking
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
+                Wishlist Analytics
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                Top 10 destinations by current likes. Ties are ordered by which destination reached
+                its current count first.
+              </p>
+            </div>
+            <div className="space-y-3">
+              {wishlistLeaderboard.map((entry, index) => {
+                const rank = index + 1;
+                const rankWidth = ((10 - rank + 1) / 10) * 100;
+                return (
+                  <article
+                    key={entry.id}
+                    className="grid gap-4 rounded-2xl border border-[#E8E2D6] bg-white p-4 shadow-sm sm:grid-cols-[4rem_7rem_minmax(0,1fr)_auto] sm:items-center"
+                  >
+                    <div
+                      aria-label={`Rank ${rank}`}
+                      className={`flex h-12 w-12 items-center justify-center rounded-2xl font-display text-lg font-bold ${rank === 1 ? "bg-[#C5A46D] text-[#142B3B]" : "bg-[#F5F2EA] text-[#9A8054]"}`}
+                    >
+                      #{rank}
+                    </div>
+                    <div className="h-24 overflow-hidden rounded-xl bg-[#F5F2EA] sm:h-20">
+                      {entry.image ? (
+                        <img
+                          src={entry.image}
+                          alt={`${entry.name} destination`}
+                          loading="lazy"
+                          onError={handleDestinationImageError}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full items-center justify-center text-[#9A8054]">
+                          <MapPin className="h-7 w-7" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="truncate font-display text-xl font-semibold text-[#142B3B]">
+                        {entry.name}
+                      </h2>
+                      <p className="mt-1 text-sm text-slate-500">
+                        {entry.country} · {entry.category}
+                      </p>
+                      <div
+                        role="progressbar"
+                        aria-label={`Rank position ${rank} of 10`}
+                        aria-valuemin={1}
+                        aria-valuemax={10}
+                        aria-valuenow={rank}
+                        className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#F5F2EA]"
+                      >
+                        <div
+                          className="h-full rounded-full bg-[#C5A46D] transition-[width]"
+                          style={{ width: `${rankWidth}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-baseline gap-2 sm:block sm:text-right">
+                      <p className="font-display text-3xl font-semibold text-[#142B3B]">
+                        {entry.totalLikes.toLocaleString()}
+                      </p>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                        {entry.totalLikes === 1 ? "like" : "likes"}
+                      </p>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "reviews" && (
+          <section className="space-y-6">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+                Memories worth keeping
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
+                Travel journal
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                Share a thoughtful note about a place you have visited.
+              </p>
+            </div>
+            <div className="grid gap-6 lg:grid-cols-[minmax(280px,0.75fr)_minmax(0,1.25fr)]">
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!revText.trim()) return;
+                  addReview({ destination: revDest, rating: revRating, comment: revText.trim() });
+                  setRevText("");
+                  notify("Your review has been saved.");
+                }}
+                className="h-fit rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-6"
+              >
+                <h2 className="font-display text-xl font-semibold text-[#142B3B]">
+                  Share your experience
+                </h2>
+                <label
+                  htmlFor="review-destination"
+                  className="mt-5 block text-xs font-semibold text-slate-600"
+                >
+                  Destination
+                </label>
+                <select
+                  id="review-destination"
+                  value={revDest}
+                  onChange={(event) => setRevDest(event.target.value)}
+                  className="mt-2 w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
+                >
+                  {LUXURY_DESTINATIONS.slice(0, 30).map((destination) => (
+                    <option key={destination.id} value={destination.name}>
+                      {destination.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-5 block text-xs font-semibold text-slate-600">Your rating</span>
+                <div className="mt-2 flex gap-1">
+                  {[1, 2, 3, 4, 5].map((rating) => (
+                    <button
+                      key={rating}
+                      type="button"
+                      aria-label={`${rating} star${rating === 1 ? "" : "s"}`}
+                      onClick={() => setRevRating(rating)}
+                    >
+                      <Star
+                        className={`h-6 w-6 ${rating <= revRating ? "fill-[#C5A46D] text-[#C5A46D]" : "text-slate-300"}`}
+                      />
+                    </button>
+                  ))}
+                </div>
+                <label
+                  htmlFor="review-text"
+                  className="mt-5 block text-xs font-semibold text-slate-600"
+                >
+                  Your note
+                </label>
+                <textarea
+                  id="review-text"
+                  rows={4}
+                  placeholder="What made this journey memorable?"
+                  value={revText}
+                  onChange={(event) => setRevText(event.target.value)}
+                  className="mt-2 w-full resize-y rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
+                />
+                <button
+                  type="submit"
+                  className="mt-4 w-full rounded-xl bg-[#142B3B] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#24465A]"
+                >
+                  Save review
+                </button>
+              </form>
+
+              <div className="space-y-4">
+                {reviews.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-[#D8CEBC] bg-white p-8 text-center text-sm text-slate-500">
+                    Your travel notes will appear here.
+                  </div>
+                ) : (
+                  reviews.map((review) => (
+                    <article
+                      key={review.id}
+                      className="rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-6"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <h2 className="font-display text-xl font-semibold text-[#142B3B]">
+                            {review.destination}
+                          </h2>
+                          <p className="mt-1 text-xs text-slate-400">{review.date}</p>
+                        </div>
+                        <div
+                          className="flex shrink-0 gap-0.5"
+                          aria-label={`${review.rating} out of 5 stars`}
+                        >
+                          {Array.from({ length: review.rating }).map((_, index) => (
+                            <Star key={index} className="h-4 w-4 fill-[#C5A46D] text-[#C5A46D]" />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="mt-4 text-sm leading-6 text-slate-600">{review.comment}</p>
+                    </article>
+                  ))
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {activeTab === "profile" && (
+          <section className="space-y-6">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+                Account management
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
+                Admin Profile
+              </h1>
+              <p className="mt-2 text-sm text-slate-500">
+                Manage the administrator details for the Wanderworldz operations portal.
+              </p>
+            </div>
+            <div className="grid gap-6 xl:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.2fr)]">
+              <div className="space-y-5">
+                <section className="rounded-2xl bg-[#142B3B] p-6 text-white shadow-lg">
+                  <div className="flex items-center gap-4">
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#C5A46D] text-2xl font-bold text-[#142B3B]">
+                      {(userProfile.name || "").trim().charAt(0).toUpperCase() || "W"}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#E4C98F]">
+                        Administrator
+                      </p>
+                      <h2 className="mt-1 truncate font-display text-xl font-semibold">
+                        {userProfile.name}
+                      </h2>
+                      <p className="mt-1 truncate text-sm text-white/65">{userProfile.email}</p>
+                    </div>
+                  </div>
+                  <div className="mt-6 flex items-center gap-2 border-t border-white/10 pt-4 text-xs text-white/70">
+                    <ShieldCheck className="h-4 w-4 text-[#E4C98F]" />
+                    Administrator account information
+                  </div>
+                </section>
+                <section className="rounded-2xl border border-[#E8E2D6] bg-white p-5">
+                  <h2 className="font-semibold text-[#142B3B]">Contact details</h2>
+                  <div className="mt-4 space-y-4 text-sm">
+                    <p className="flex items-start gap-3 text-slate-600">
+                      <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#9A8054]" />
+                      {userProfile.email}
+                    </p>
+                    <p className="flex items-start gap-3 text-slate-600">
+                      <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#9A8054]" />
+                      {userProfile.phone}
+                    </p>
+                  </div>
+                </section>
+              </div>
+              <form
+                noValidate
+                onSubmit={saveProfileChanges}
+                className="rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-7"
+              >
+                <div className="flex flex-col gap-4 border-b border-[#EEE9DF] pb-5 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h2 className="font-display text-xl font-semibold text-[#142B3B]">
+                      Personal information
+                    </h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                      Keep your details accurate and up to date.
+                    </p>
+                  </div>
+                  {!isProfileEditing && (
+                    <button
+                      type="button"
+                      onClick={startProfileEditing}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#D8CEBC] px-4 py-2.5 text-sm font-semibold text-[#80683F] hover:bg-[#F5F2EA]"
+                    >
+                      <Pencil className="h-4 w-4" /> Edit profile
+                    </button>
+                  )}
+                </div>
+                <div className="mt-5 space-y-4">
+                  {(
+                    [
+                      {
+                        field: "name",
+                        label: "Full Name",
+                        id: "profile-full-name",
+                        type: "text",
+                        autoComplete: "name",
+                      },
+                      {
+                        field: "email",
+                        label: "Email Address",
+                        id: "profile-email",
+                        type: "email",
+                        autoComplete: "email",
+                      },
+                      {
+                        field: "phone",
+                        label: "Phone Number",
+                        id: "profile-phone",
+                        type: "tel",
+                        autoComplete: "tel",
+                      },
+                    ] as const
+                  ).map(({ field, label, id, type, autoComplete }) => (
+                    <div key={field}>
+                      <label htmlFor={id} className="text-sm font-semibold text-slate-700">
+                        {label}
+                      </label>
+                      <input
+                        id={id}
+                        type={type}
+                        autoComplete={autoComplete}
+                        value={isProfileEditing ? profileDraft[field] : userProfile[field]}
+                        onChange={(event) => updateProfileDraft(field, event.target.value)}
+                        disabled={!isProfileEditing}
+                        aria-invalid={!!profileErrors[field]}
+                        aria-describedby={profileErrors[field] ? `${id}-error` : undefined}
+                        className="mt-2 w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-4 py-3 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D] focus:ring-4 focus:ring-[#C5A46D]/15 disabled:cursor-not-allowed disabled:text-slate-500"
+                      />
+                      {profileErrors[field] && (
+                        <p
+                          id={`${id}-error`}
+                          role="alert"
+                          className="mt-1.5 text-xs font-medium text-rose-600"
+                        >
+                          {profileErrors[field]}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {isProfileEditing && (
+                  <div className="mt-6 flex flex-col-reverse gap-3 border-t border-[#EEE9DF] pt-5 sm:flex-row sm:justify-end">
+                    <button
+                      type="button"
+                      onClick={discardProfileChanges}
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#E8E2D6] px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-[#FBFAF7]"
+                    >
+                      <RotateCcw className="h-4 w-4" /> Discard changes
+                    </button>
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#C5A46D] px-5 py-2.5 text-sm font-bold text-[#142B3B] transition hover:bg-[#D5B980]"
+                    >
+                      <Save className="h-4 w-4" /> Save changes
+                    </button>
+                  </div>
+                )}
+              </form>
+            </div>
+          </section>
+        )}
+
+        {activeTab === "settings" && (
+          <AdminSettingsPanel theme={theme} onThemeChange={setTheme} onSaved={notify} />
+        )}
+      </div>
+
+      {bookingModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#142B3B]/65 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={handleConfirmBooking}
+            className="w-full max-w-lg space-y-5 rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
+          >
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A8054]">
+                Reserve your escape
+              </p>
+              <h2 className="mt-1 font-display text-2xl font-semibold text-[#142B3B]">
+                {bookingModal.name}
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-slate-500">{bookingModal.desc}</p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="booking-date" className="text-xs font-semibold text-slate-600">
+                  Travel date
+                </label>
+                <input
+                  id="booking-date"
+                  type="date"
+                  value={tripDate}
+                  onChange={(event) => setTripDate(event.target.value)}
+                  className="mt-2 w-full rounded-xl border border-[#E8E2D6] px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
+                  required
+                />
+              </div>
+              <div>
+                <label htmlFor="booking-guests" className="text-xs font-semibold text-slate-600">
+                  Number of guests
+                </label>
+                <input
+                  id="booking-guests"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={guests}
+                  onChange={(event) => setGuests(Number(event.target.value))}
+                  className="mt-2 w-full rounded-xl border border-[#E8E2D6] px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
+                  required
+                />
+              </div>
+            </div>
+            <div className="flex flex-col-reverse gap-3 border-t border-[#EEE9DF] pt-5 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setBookingModal(null)}
+                className="rounded-xl border border-[#E8E2D6] px-4 py-3 text-sm font-semibold text-slate-600"
+              >
+                Keep exploring
+              </button>
+              <button
+                type="submit"
+                className="rounded-xl bg-[#142B3B] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#24465A]"
+              >
+                Confirm · {bookingModal.price}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </AdminLayout>
+  );
+};

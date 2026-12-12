@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Compass, Heart, Menu, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { CurrencySelect } from "@/components/CurrencySelect";
+import { MoreMenu } from "@/components/MoreMenu";
 import { SiteFooter } from "@/components/SiteFooter";
 import { useTravelState } from "@/lib/travel-state";
 
@@ -12,8 +13,6 @@ export const navItems = [
   ["/plan", "Plan & Cost"],
   ["/trips", "My Trips"],
   ["/reviews", "Reviews"],
-  ["/help", "Help"],
-  ["/contact", "Contact"],
 ] as const;
 
 export function PageShell({
@@ -64,6 +63,7 @@ export function PageShell({
                 <span className="absolute -bottom-1 left-0 h-px w-0 bg-accent transition-all duration-300 group-hover:w-full" />
               </Link>
             ))}
+            <MoreMenu className="group relative inline-flex items-center gap-1 whitespace-nowrap text-sm tracking-wide text-hero-foreground/75 transition hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent" />
           </div>
 
           {/* Right: Wishlist & Mobile Controls */}
@@ -106,6 +106,10 @@ export function PageShell({
                 {label}
               </Link>
             ))}
+            <MoreMenu
+              onNavigate={() => setMenu(false)}
+              className="flex w-full items-center justify-start gap-1 rounded-xl px-3 py-2.5 text-sm text-hero-foreground transition hover:bg-hero-foreground/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
+            />
           </div>
         )}
 

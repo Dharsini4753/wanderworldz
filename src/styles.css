@@ -185,6 +185,25 @@
 @keyframes heartPop { 0% { transform: scale(1); } 45% { transform: scale(1.28); } 100% { transform: scale(1); } }
 @keyframes whatsappPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(37, 211, 102, 0.45); } 60% { box-shadow: 0 0 0 12px rgba(37, 211, 102, 0); } }
 @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes locationPinLift {
+  0% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-8px) scale(1.12); }
+  100% { transform: translateY(-5px) scale(1.08); }
+}
+.location-pin {
+  transform-origin: 50% 100%;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), filter 0.28s ease;
+  filter: drop-shadow(0 3px 2px rgb(190 18 60 / 0.35));
+}
+.location-pin-link:hover .location-pin,
+.location-pin-link:focus-visible .location-pin {
+  animation: locationPinLift 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  filter: drop-shadow(0 10px 6px rgb(190 18 60 / 0.45));
+}
+.location-pin-link:active .location-pin {
+  animation: none;
+  transform: translateY(1px) scale(0.9);
+}
 @utility animate-heart-pop { animation: heartPop 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
 @utility animate-whatsapp-pulse { animation: whatsappPulse 2.6s ease-out infinite; }
 @utility animate-fade-slide { animation: fadeSlideUp 0.38s ease-out both; }
@@ -192,3 +211,90 @@ html { scroll-behavior: smooth; }
 body { font-family: var(--font-sans); }
 @media (prefers-reduced-motion: reduce) { .animate-kenburns { animation: none; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+[data-admin-theme="dark"] {
+  color-scheme: dark;
+  background-color: oklch(0.2192 0.0232 238.4);
+  color: oklch(0.9613 0.0111 89.72);
+}
+
+[data-admin-theme="dark"] [class~="bg-[#F5F2EA]"] {
+  background-color: oklch(0.2192 0.0232 238.4) !important;
+}
+
+[data-admin-theme="dark"] [class~="bg-[#FBFAF7]"] {
+  background-color: oklch(0.2667 0.0294 235.24) !important;
+}
+
+[data-admin-theme="dark"] [class~="bg-white"],
+[data-admin-theme="dark"] [class~="bg-white/95"] {
+  background-color: oklch(0.2862 0.0299 233.58) !important;
+}
+
+[data-admin-theme="dark"] [class~="text-[#142B3B]"] {
+  color: oklch(0.9613 0.0111 89.72) !important;
+}
+
+[data-admin-theme="dark"] [class~="bg-[#C5A46D]"][class~="text-[#142B3B]"] {
+  color: oklch(0.22 0.06 260) !important;
+}
+
+[data-admin-theme="dark"] [class~="text-[#80683F]"],
+[data-admin-theme="dark"] [class~="text-[#9A8054]"],
+[data-admin-theme="dark"] [class~="text-[#8B7856]"] {
+  color: oklch(0.8347 0.0769 86.25) !important;
+}
+
+[data-admin-theme="dark"] [class~="text-slate-400"] {
+  color: oklch(0.7246 0.0184 219.72) !important;
+}
+
+[data-admin-theme="dark"] [class~="text-slate-500"] {
+  color: oklch(0.8064 0.0129 215.84) !important;
+}
+
+[data-admin-theme="dark"] [class~="text-slate-600"],
+[data-admin-theme="dark"] [class~="text-slate-700"] {
+  color: oklch(0.8882 0.0101 212.52) !important;
+}
+
+[data-admin-theme="dark"] [class~="border-[#E8E2D6]"],
+[data-admin-theme="dark"] [class~="border-[#EEE9DF]"],
+[data-admin-theme="dark"] [class~="border-[#D8CEBC]"],
+[data-admin-theme="dark"] [class~="border-slate-100"],
+[data-admin-theme="dark"] [class~="border-slate-200"] {
+  border-color: oklch(0.3896 0.0293 231.39) !important;
+}
+
+[data-admin-theme="dark"] [class~="divide-[#EEE9DF]"] > :not(:last-child) {
+  border-color: oklch(0.3896 0.0293 231.39) !important;
+}
+
+[data-admin-theme="dark"] input:not([type="checkbox"]),
+[data-admin-theme="dark"] textarea,
+[data-admin-theme="dark"] select {
+  border-color: oklch(0.3896 0.0293 231.39);
+  background-color: oklch(0.2667 0.0294 235.24);
+  color: oklch(0.9613 0.0111 89.72);
+}
+
+[data-admin-theme="dark"] input::placeholder,
+[data-admin-theme="dark"] textarea::placeholder {
+  color: oklch(0.7246 0.0184 219.72);
+}
+
+[data-admin-theme="dark"] [class~="bg-rose-50"] {
+  background-color: oklch(0.2803 0.0415 2.69) !important;
+}
+
+[data-admin-theme="dark"] [class~="text-rose-700"] {
+  color: oklch(0.8661 0.0727 13.39) !important;
+}
+
+[data-admin-theme="dark"] [class~="bg-emerald-50"] {
+  background-color: oklch(0.3034 0.0383 173.62) !important;
+}
+
+[data-admin-theme="dark"] [class~="text-emerald-700"] {
+  color: oklch(0.8686 0.0764 161.39) !important;
+}
