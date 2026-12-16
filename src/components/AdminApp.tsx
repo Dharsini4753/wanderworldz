@@ -30,9 +30,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CurrencySelect } from "@/components/CurrencySelect";
+import { DestinationPhoto } from "@/components/DestinationPhoto";
 import { categories, destinations } from "@/data/travel";
 import { getJourneyDetail } from "@/data/journeys";
-import { handleDestinationImageError } from "@/lib/destination-image";
 import { origins } from "@/data/origins";
 import { type TripStatus } from "@/data/trips";
 import { CONTACT_INFO } from "@/lib/contact";
@@ -49,6 +49,8 @@ import {
 import { useCurrency } from "@/lib/currency";
 import { useTravelState } from "@/lib/travel-state";
 import { canReviewTrip } from "@/lib/trips";
+import { PhoneInput } from "@/components/PhoneInput";
+import { validatePhone } from "@/lib/phone";
 
 type AdminTab = "dashboard" | "destinations" | "planner" | "trips" | "concierge";
 
@@ -80,8 +82,9 @@ export function AdminApp() {
   const [fromId, setFromId] = useState(origins[0]?.id ?? "");
   const [destId, setDestId] = useState(destinations[0]?.id ?? "");
   const [transport, setTransport] = useState<Transport>("train");
-  const [days, setDays] = useState(5);
+  const [nights, setNights] = useState(2);
   const [customer, setCustomer] = useState({ name: "", email: "", phone: "" });
+  const [phoneCountryCode, setPhoneCountryCode] = useState("IN");
   const [planErrors, setPlanErrors] = useState<string[]>([]);
   const [bookingSubmitting, setBookingSubmitting] = useState(false);
   const [bookingRef, setBookingRef] = useState<string | null>(null);
@@ -177,7 +180,7 @@ export function AdminApp() {
 
   const openPlannerFor = (destinationId: string, defaultDays?: number) => {
     setDestId(destinationId);
-    if (defaultDays) setDays(defaultDays);
+    if (defaultDays) setNights(Math.max(1, Math.min(14, defaultDays - 1)));
     setBookingRef(null);
     setTab("planner");
   };
@@ -195,7 +198,9 @@ export function AdminApp() {
     if (!travelDate) errs.push("Choose a travel date.");
     if (!customer.name.trim()) errs.push("Full name is required.");
     if (!/^\S+@\S+\.\S+$/.test(customer.email.trim())) errs.push("Enter a valid email.");
-    if (!/^[0-9+\s-]{7,}$/.test(customer.phone.trim())) errs.push("Enter a valid phone number.");
+    if (!validatePhone(phoneCountryCode, customer.phone).valid) {
+      errs.push(validatePhone(phoneCountryCode, customer.phone).message);
+    }
     setPlanErrors(errs);
     if (errs.length) return;
 
@@ -204,7 +209,7 @@ export function AdminApp() {
       const ref = `WW-${String(Date.now()).slice(-6)}`;
       const start = new Date(`${travelDate}T00:00:00`);
       const end = new Date(start);
-      end.setDate(end.getDate() + days);
+      end.setDate(end.getDate() + nights);
       const endDate = Number.isNaN(end.getTime()) ? travelDate : end.toISOString().slice(0, 10);
 
       addDemoTrip({
@@ -292,7 +297,7 @@ export function AdminApp() {
               App
             </span>
           </div>
-          <p className="mt-2 text-xs text-hero-foreground/60">Curated Travel Workspace</p>
+          <p className="mt-2 text-xs text-hero-foreground">Curated Travel Workspace</p>
 
           <nav aria-label="App navigation" className="mt-8 space-y-1.5">
             {NAV_TABS.map(({ id, label, icon: Icon }) => {
@@ -305,7 +310,7 @@ export function AdminApp() {
                   className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium transition ${
                     active
                       ? "bg-accent text-accent-foreground shadow-glow"
-                      : "text-hero-foreground/75 hover:bg-hero-foreground/10 hover:text-hero-foreground"
+                      : "text-hero-foreground hover:bg-hero-foreground/10 hover:text-hero-foreground"
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" />
@@ -341,7 +346,7 @@ export function AdminApp() {
           )}
           <Link
             to="/"
-            className="flex w-full items-center justify-between rounded-xl border border-hero-foreground/15 px-4 py-2.5 text-xs font-semibold text-hero-foreground/80 transition hover:border-accent hover:text-accent"
+            className="flex w-full items-center justify-between rounded-xl border border-hero-foreground/15 px-4 py-2.5 text-xs font-semibold text-hero-foreground transition hover:border-accent hover:text-accent"
           >
             <span>Open Public Website</span>
             <ExternalLink className="h-3.5 w-3.5" />
@@ -372,7 +377,7 @@ export function AdminApp() {
           <Link
             to="/"
             aria-label="Open Public Website"
-            className="rounded-full border border-hero-foreground/20 p-1.5 text-hero-foreground/80 transition hover:border-accent hover:text-accent"
+            className="rounded-full border border-hero-foreground/20 p-1.5 text-hero-foreground transition hover:border-accent hover:text-accent"
           >
             <ExternalLink className="h-3.5 w-3.5" />
           </Link>
@@ -391,7 +396,7 @@ export function AdminApp() {
                     <Sparkles className="h-3.5 w-3.5" /> WanderWorld Workspace
                   </p>
                   <h1 className="mt-2 font-display text-3xl sm:text-4xl">Welcome back, Traveller</h1>
-                  <p className="mt-1.5 text-sm text-hero-foreground/75">
+                  <p className="mt-1.5 text-sm text-hero-foreground">
                     Manage destinations, estimate route costs, track trips, and message your concierge from one app.
                   </p>
                 </div>
@@ -459,7 +464,7 @@ export function AdminApp() {
                     rel="noopener noreferrer"
                     className="group rounded-3xl bg-card p-5 text-left shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-elegant"
                   >
-                    <span className="inline-flex rounded-2xl bg-[#25D366]/15 p-3 text-[#1ea952] transition group-hover:bg-[#25D366] group-hover:text-white">
+                    <span className="inline-flex rounded-2xl bg-[#25D366]/15 p-3 text-emerald-900 transition group-hover:bg-[#25D366] group-hover:text-white">
                       <MessageCircle className="h-5 w-5" />
                     </span>
                     <h3 className="mt-4 font-semibold">WhatsApp Chat</h3>
@@ -492,7 +497,7 @@ export function AdminApp() {
                     {tripItems.slice(0, 4).map((trip) => (
                       <div key={trip.id} className="flex items-center justify-between gap-3 rounded-2xl bg-muted/60 p-3">
                         <div className="flex min-w-0 items-center gap-3">
-                          <img src={trip.destination.image} alt={trip.destination.name} onError={handleDestinationImageError} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+                          <DestinationPhoto destination={trip.destination} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
                           <div className="min-w-0">
                             <p className="truncate font-semibold text-sm">{trip.destination.name}</p>
                             <p className="text-xs text-muted-foreground">
@@ -525,7 +530,7 @@ export function AdminApp() {
                       return (
                         <div key={d.id} className="flex items-center justify-between gap-3 rounded-2xl bg-muted/60 p-3">
                           <div className="flex min-w-0 items-center gap-3">
-                            <img src={d.image} alt={d.name} onError={handleDestinationImageError} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+                            <DestinationPhoto destination={d} className="h-12 w-12 shrink-0 rounded-xl object-cover" />
                             <div className="min-w-0">
                               <p className="truncate font-semibold text-sm">{d.name}</p>
                               <p className="text-xs text-muted-foreground">
@@ -614,7 +619,7 @@ export function AdminApp() {
                   return (
                     <article key={d.id} className="group overflow-hidden rounded-3xl bg-card shadow-card transition hover:-translate-y-1 hover:shadow-elegant">
                       <div className="relative aspect-[16/10] overflow-hidden">
-                        <img src={d.image} alt={d.name} loading="lazy" onError={handleDestinationImageError} className="h-full w-full object-cover transition duration-700 group-hover:scale-105" />
+                        <DestinationPhoto destination={d} loading="eager" className="h-full w-full object-cover transition duration-700 group-hover:scale-105" />
                         <div className="absolute inset-0 bg-gradient-card" />
                         <button
                           type="button"
@@ -625,7 +630,7 @@ export function AdminApp() {
                           <Heart className={`h-4 w-4 ${saved ? "text-accent" : ""}`} fill={saved ? "currentColor" : "none"} />
                         </button>
                         <div className="absolute bottom-3 left-4 text-hero-foreground">
-                          <p className="text-xs text-hero-foreground/80">{d.country}</p>
+                          <p className="text-xs text-hero-foreground">{d.country}</p>
                           <h2 className="font-display text-2xl">{d.name}</h2>
                         </div>
                       </div>
@@ -760,11 +765,11 @@ export function AdminApp() {
                         <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Nights</p>
                         <div className="flex items-center justify-between rounded-xl border border-border px-4 py-2">
                           <span className="flex items-center gap-2 text-sm">
-                            <CalendarDays className="h-4 w-4 text-accent" /> {days} {days === 1 ? "night" : "nights"}
+                            <CalendarDays className="h-4 w-4 text-accent" /> {nights} {nights === 1 ? "night" : "nights"} / {nights + 1} days
                           </span>
                           <div className="flex items-center gap-2">
-                            <button type="button" onClick={() => setDays(Math.max(1, days - 1))} className="h-7 w-7 rounded-full bg-muted font-semibold hover:bg-accent hover:text-accent-foreground">−</button>
-                            <button type="button" onClick={() => setDays(Math.min(30, days + 1))} className="h-7 w-7 rounded-full bg-muted font-semibold hover:bg-accent hover:text-accent-foreground">+</button>
+                            <button type="button" aria-label="Fewer nights" onClick={() => setNights(Math.max(1, nights - 1))} disabled={nights <= 1} className="h-7 w-7 rounded-full bg-muted font-semibold hover:bg-accent hover:text-accent-foreground disabled:opacity-40">−</button>
+                            <button type="button" aria-label="More nights" onClick={() => setNights(Math.min(14, nights + 1))} disabled={nights >= 14} className="h-7 w-7 rounded-full bg-muted font-semibold hover:bg-accent hover:text-accent-foreground disabled:opacity-40">+</button>
                           </div>
                         </div>
                       </div>
@@ -776,7 +781,15 @@ export function AdminApp() {
                     <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-3">
                       <input placeholder="Full name" value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} className={inputClass} />
                       <input type="email" placeholder="Email" value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} className={inputClass} />
-                      <input placeholder="Phone" value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} className={inputClass} />
+                      <PhoneInput
+                        id="planner-customer-phone"
+                        value={customer.phone}
+                        countryCode={phoneCountryCode}
+                        onChange={({ countryCode, nationalNumber }) => {
+                          setPhoneCountryCode(countryCode);
+                          setCustomer({ ...customer, phone: nationalNumber });
+                        }}
+                      />
                     </div>
                   </div>
 
@@ -786,17 +799,17 @@ export function AdminApp() {
                       <CurrencySelect dark />
                     </div>
                     <h2 className="mt-2 font-display text-2xl">{from.name} → {dest.name}</h2>
-                    <p className="text-xs text-hero-foreground/65">{rule.label} · {cost.routeKm.toLocaleString("en-IN")} km · {passengers} passengers</p>
+                    <p className="text-xs text-hero-foreground">{rule.label} · {cost.routeKm.toLocaleString("en-IN")} km · {passengers} passengers</p>
                     {!samePlace ? (
                       <dl className="mt-5 space-y-2 text-sm">
-                        <div className="flex justify-between"><dt className="text-hero-foreground/70">Fare</dt><dd>{money(cost.fare)}</dd></div>
-                        <div className="flex justify-between"><dt className="text-hero-foreground/70">Fees</dt><dd>{money(cost.fees)}</dd></div>
-                        <div className="flex justify-between"><dt className="text-hero-foreground/70">Taxes ({Math.round(TAX_RATE * 100)}%)</dt><dd>{money(cost.tax)}</dd></div>
+                        <div className="flex justify-between"><dt className="text-hero-foreground">Fare</dt><dd>{money(cost.fare)}</dd></div>
+                        <div className="flex justify-between"><dt className="text-hero-foreground">Fees</dt><dd>{money(cost.fees)}</dd></div>
+                        <div className="flex justify-between"><dt className="text-hero-foreground">Taxes ({Math.round(TAX_RATE * 100)}%)</dt><dd>{money(cost.tax)}</dd></div>
                         <div className="flex justify-between border-t border-hero-foreground/15 pt-3"><dt>Per person</dt><dd className="font-display text-xl">{money(cost.perPerson)}</dd></div>
                         <div className="flex justify-between"><dt>Total</dt><dd className="font-display text-3xl text-accent">{money(cost.total)}</dd></div>
                       </dl>
                     ) : (
-                      <p className="mt-4 text-xs text-hero-foreground/70">Select a different origin and destination.</p>
+                      <p className="mt-4 text-xs text-hero-foreground">Select a different origin and destination.</p>
                     )}
                     {planErrors.length > 0 && (
                       <ul className="mt-3 space-y-1 text-xs text-destructive">
@@ -846,7 +859,7 @@ export function AdminApp() {
                   return (
                     <article key={trip.id} className="overflow-hidden rounded-3xl bg-card shadow-card">
                       <div className="flex gap-4 p-4">
-                        <img src={trip.destination.image} alt={trip.destination.name} onError={handleDestinationImageError} className="h-24 w-24 shrink-0 rounded-2xl object-cover" />
+                        <DestinationPhoto destination={trip.destination} className="h-24 w-24 shrink-0 rounded-2xl object-cover" />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">
                             <div>
@@ -901,7 +914,7 @@ export function AdminApp() {
                   <div className="mt-3 flex gap-2">
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button key={star} type="button" onClick={() => setFeedbackForm({ ...feedbackForm, rating: star })}>
-                        <Star className={`h-6 w-6 ${star <= feedbackForm.rating ? "text-accent" : "text-muted-foreground/30"}`} fill={star <= feedbackForm.rating ? "currentColor" : "none"} />
+                        <Star className={`h-6 w-6 ${star <= feedbackForm.rating ? "text-accent" : "text-muted-foreground"}`} fill={star <= feedbackForm.rating ? "currentColor" : "none"} />
                       </button>
                     ))}
                   </div>
@@ -976,7 +989,7 @@ export function AdminApp() {
                               <ThumbsUp className="h-3 w-3" /> {(r.helpful ?? 0) + (liked ? 1 : 0)}
                             </button>
                           </div>
-                          <p className="mt-1.5 text-foreground/85">“{r.text}”</p>
+                          <p className="mt-1.5 text-foreground">“{r.text}”</p>
                         </div>
                       );
                     })}

@@ -188,11 +188,11 @@ export const photoCredits: readonly PhotoCredit[] = [
   {
     filename: "valley-of-flowers.jpg",
     place: "Valley of Flowers",
-    commonsTitle: "File:Valley of flowers national park, Uttarakhand, India.jpg",
-    author: "Rohit Sharma",
+    commonsTitle: "File:Valley of flowers national park, Uttarakhand, India 03 (edit).jpg",
+    author: "Rohit Sharma (edited by UnpetitproleX)",
     license: "CC BY-SA 4.0",
     sourceUrl:
-      "https://commons.wikimedia.org/wiki/File:Valley_of_flowers_national_park,_Uttarakhand,_India.jpg",
+      "https://commons.wikimedia.org/wiki/File:Valley_of_flowers_national_park,_Uttarakhand,_India_03_(edit).jpg",
   },
   {
     filename: "darjeeling.jpg",

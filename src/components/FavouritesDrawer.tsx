@@ -60,7 +60,7 @@ export function FavouritesDrawer() {
         <div className="flex-1 space-y-6 overflow-y-auto p-6">
           {totalCount === 0 ? (
             <div className="rounded-3xl border border-dashed border-border p-10 text-center">
-              <Heart className="mx-auto h-10 w-10 text-accent/50" />
+              <Heart className="mx-auto h-10 w-10 text-accent" />
               <h3 className="mt-4 font-display text-2xl">Your wishlist is empty</h3>
               <p className="mt-2 text-sm text-muted-foreground">
                 Tap the heart on any destination or bookmark highlights in Explore to compare them

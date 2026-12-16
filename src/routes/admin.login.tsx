@@ -10,7 +10,7 @@ import {
   LockKeyhole,
   Mail,
 } from "lucide-react";
-import { loginDemoUser, useDemoAuth } from "@/lib/demo-auth";
+import { isCurrentUserAdmin, supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/admin/login")({
   component: AdminLoginPage,
@@ -18,31 +18,49 @@ export const Route = createFileRoute("/admin/login")({
 
 export function AdminLoginPage() {
   const navigate = useNavigate();
-  const { isAuthenticated, isLoading } = useDemoAuth();
+  const [isLoading, setIsLoading] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!isLoading && isAuthenticated) {
-      void navigate({ to: "/admin/dashboard" });
-    }
-  }, [isAuthenticated, isLoading, navigate]);
+    let active = true;
+    void isCurrentUserAdmin().then((isAdmin) => {
+      if (active && isAdmin) void navigate({ to: "/admin/dashboard" });
+      if (active) setIsLoading(false);
+    });
+    return () => { active = false; };
+  }, [navigate]);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMsg("");
     setSuccessMsg("");
 
-    const result = loginDemoUser(email, password);
-    if (!result.success) {
-      setErrorMsg(result.message);
+    if (!supabase) {
+      setErrorMsg("Supabase is not configured. Add its URL and publishable key to the app environment.");
       return;
     }
 
-    setSuccessMsg(result.message);
+    setSubmitting(true);
+    const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (signInError) {
+      setSubmitting(false);
+      setErrorMsg("Sign in failed. Check your credentials and try again.");
+      return;
+    }
+
+    if (!(await isCurrentUserAdmin())) {
+      await supabase.auth.signOut();
+      setSubmitting(false);
+      setErrorMsg("This account is not listed as an authorized Wanderworldz admin.");
+      return;
+    }
+
+    setSuccessMsg("Signed in successfully.");
     window.setTimeout(() => {
       void navigate({ to: "/admin/dashboard" });
     }, 350);
@@ -76,17 +94,17 @@ export function AdminLoginPage() {
           <h1 className="mt-5 font-display text-4xl font-medium leading-tight sm:text-5xl lg:text-6xl">
             A more considered way to discover the world.
           </h1>
-          <p className="mt-6 max-w-md text-sm leading-7 text-white/65">
+          <p className="mt-6 max-w-md text-sm leading-7 text-white">
             Thoughtful itineraries, remarkable places, and the details that make every journey
             personal.
           </p>
-          <div className="mt-10 flex items-center gap-3 text-xs text-white/50">
+          <div className="mt-10 flex items-center gap-3 text-xs text-white">
             <span className="h-px w-10 bg-[#C5A46D]" />
             <span>Discover. Design. Depart.</span>
           </div>
         </div>
 
-        <p className="mt-12 text-[9px] uppercase tracking-[0.2em] text-white/35">
+        <p className="mt-12 text-[9px] uppercase tracking-[0.2em] text-white">
           Wanderworldz · Travel with intention
         </p>
       </section>
@@ -95,20 +113,20 @@ export function AdminLoginPage() {
         <div className="w-full max-w-md">
           <Link
             to="/"
-            className="inline-flex items-center gap-2 text-sm font-medium text-[#71685A] transition hover:text-[#142B3B]"
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 transition hover:text-[#142B3B]"
           >
             <span aria-hidden="true">←</span> Back to Website
           </Link>
 
-          <div className="mt-8 rounded-[1.75rem] border border-[#E8E2D6] bg-[#FBFAF7] p-6 shadow-[0_30px_90px_-45px_rgba(20,43,59,0.35)] sm:p-9">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#9A8054]">
+          <div className="mt-8 rounded-[1.75rem] border border-border bg-white p-6 shadow-[0_30px_90px_-45px_rgba(20,43,59,0.35)] sm:p-9">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-700">
               Admin portal
             </p>
             <h2 className="mt-3 font-display text-3xl font-semibold text-[#142B3B] sm:text-4xl">
               Welcome back
             </h2>
-            <p className="mt-3 text-sm leading-6 text-[#777064]">
-              Sign in to manage journeys and customer bookings.
+            <p className="mt-3 text-sm leading-6 text-slate-700">
+              Sign in to manage journeys, bookings, and customer feedback.
             </p>
 
             {errorMsg && (
@@ -136,12 +154,12 @@ export function AdminLoginPage() {
               <div>
                 <label
                   htmlFor="admin-login-email"
-                  className="mb-2 block text-xs font-semibold uppercase tracking-[0.12em] text-[#514E48]"
+                  className="mb-2 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-700"
                 >
                   Email address
                 </label>
                 <div className="relative">
-                  <Mail className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A8054]" />
+                  <Mail className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-700" />
                   <input
                     id="admin-login-email"
                     type="email"
@@ -150,7 +168,7 @@ export function AdminLoginPage() {
                     onChange={(event) => setEmail(event.target.value)}
                     aria-invalid={Boolean(errorMsg)}
                     aria-describedby={errorMsg ? "admin-login-error" : undefined}
-                    className="h-12 w-full rounded-xl border border-[#DED7CA] bg-white pl-11 pr-4 text-sm text-[#142B3B] outline-none transition placeholder:text-[#AAA398] focus:border-[#B9785F] focus:ring-4 focus:ring-[#B9785F]/10"
+                    className="h-12 w-full rounded-xl border border-border bg-white pl-11 pr-4 text-sm text-[#142B3B] outline-none transition placeholder:text-slate-700 focus:border-[#B9785F] focus:ring-4 focus:ring-[#B9785F]/10"
                   />
                 </div>
               </div>
@@ -158,12 +176,12 @@ export function AdminLoginPage() {
               <div>
                 <label
                   htmlFor="admin-login-password"
-                  className="mb-2 block text-xs font-semibold uppercase tracking-[0.12em] text-[#514E48]"
+                  className="mb-2 block text-xs font-semibold uppercase tracking-[0.12em] text-slate-700"
                 >
                   Password
                 </label>
                 <div className="relative">
-                  <LockKeyhole className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A8054]" />
+                  <LockKeyhole className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-700" />
                   <input
                     id="admin-login-password"
                     type={showPassword ? "text" : "password"}
@@ -172,13 +190,13 @@ export function AdminLoginPage() {
                     onChange={(event) => setPassword(event.target.value)}
                     aria-invalid={Boolean(errorMsg)}
                     aria-describedby={errorMsg ? "admin-login-error" : undefined}
-                    className="h-12 w-full rounded-xl border border-[#DED7CA] bg-white py-3 pl-11 pr-12 text-sm text-[#142B3B] outline-none transition placeholder:text-[#AAA398] focus:border-[#B9785F] focus:ring-4 focus:ring-[#B9785F]/10"
+                    className="h-12 w-full rounded-xl border border-border bg-white py-3 pl-11 pr-12 text-sm text-[#142B3B] outline-none transition placeholder:text-slate-700 focus:border-[#B9785F] focus:ring-4 focus:ring-[#B9785F]/10"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((visible) => !visible)}
                     aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-2 text-[#817A6E] transition hover:bg-[#F5F2EA] hover:text-[#142B3B]"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-700 transition hover:bg-[#F5F2EA] hover:text-[#142B3B]"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -187,13 +205,14 @@ export function AdminLoginPage() {
 
               <button
                 type="submit"
+                disabled={submitting || isLoading}
                 className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#B9785F] px-5 text-sm font-semibold text-white shadow-[0_10px_25px_-14px_rgba(143,70,56,0.8)] transition hover:bg-[#A9654D] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#B9785F]/25"
               >
-                Sign in <ArrowRight className="h-4 w-4" />
+                {submitting ? "Signing in…" : "Sign in"} <ArrowRight className="h-4 w-4" />
               </button>
             </form>
 
-            <p className="mt-6 text-center text-xs leading-5 text-[#918A7D]">
+            <p className="mt-6 text-center text-xs leading-5 text-slate-700">
               Authorized administrators only
             </p>
           </div>

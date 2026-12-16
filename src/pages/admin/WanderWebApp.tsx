@@ -1,17 +1,21 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  CalendarClock,
   CalendarDays,
   CheckCircle,
   CircleAlert,
   Compass,
+  FolderCheck,
   Heart,
+  LoaderCircle,
   Mail,
   MapPin,
   Pencil,
   Phone,
   RotateCcw,
   Save,
+  Search,
   ShieldCheck,
   Sparkles,
   Star,
@@ -20,6 +24,9 @@ import {
 import { useWander } from "../../context/WanderContext";
 import { AdminLayout } from "../../components/AdminLayout";
 import { AdminSettingsPanel } from "../../components/AdminSettingsPanel";
+import { AdminCustomerFeedback } from "../../components/AdminCustomerFeedback";
+import { AdminStaysEditor } from "../../components/AdminStaysEditor";
+import { DestinationPhoto } from "../../components/DestinationPhoto";
 import { categories, destinations } from "../../data/travel";
 import type { AdminTab } from "../../lib/admin-tabs";
 import { handleDestinationImageError } from "../../lib/destination-image";
@@ -35,8 +42,15 @@ import {
   ADMIN_FOLLOW_UP_STORAGE_KEY,
   BOOKINGS_CHANGED_EVENT,
   canSetConfirmed,
+  formatUpcomingCardBadge,
+  formatUpcomingStartLabel,
+  getBookingPaidAmount,
   getPaymentStatus,
   getDaysBeforeTravel,
+  getTripEndDate,
+  getUpcomingDaysRemaining,
+  isBookingFullyPaid,
+  shouldAutoCompleteBooking,
   transitionPaymentStatus,
   type PaymentStatus,
 } from "../../lib/booking-payments";
@@ -45,18 +59,51 @@ import {
   processTripReminderNotifications,
 } from "../../lib/admin-notifications";
 import {
+  removeCustomerBookingLocalCopies,
   updateCustomerBooking,
   type CancellationRequest,
   type CustomerBookingRecord,
 } from "../../lib/customer-bookings";
+import { cleanBookingArray, isBookingDeleted, readDeletedBookingIds } from "../../lib/deleted-bookings";
 import { buildWhatsAppLink } from "../../lib/booking-payments";
 import { useAdminSettings } from "../../lib/use-admin-settings";
 import { useCurrency } from "../../lib/currency";
+import { PhoneInput } from "../../components/PhoneInput";
+import { formatForDisplay, readStoredPhone, toE164, validatePhone } from "../../lib/phone";
+import type {
+  BookingQuote,
+  MealPreference,
+} from "../../lib/customer-bookings";
+import type { EstimatedBreakdown, EstimateTransport } from "../../lib/trip-estimate";
+import type { PackageRates } from "../../data/package-rates";
+import type { StayTier } from "../../data/stays";
+import {
+  buildWhatsAppQuoteMessage,
+  createBookingQuote,
+  getMealPreferenceEstimate,
+  validateMealPreference,
+} from "../../lib/quotes";
+import { CURRENCIES } from "../../lib/currency";
+import { canPayAdvance } from "../../lib/quotes";
+import { getNearbyPlaces } from "../../data/nearby";
+import {
+  deleteAdminBookingFromSupabase,
+  loadBookingsForAdmin,
+  persistAdminBookingChanges,
+} from "../../lib/supabase-bookings";
 
-type AdminFollowUpStatus = "Pending Follow-up" | "Contacted" | "Confirmed" | "Cancelled";
+type AdminFollowUpStatus =
+  | "Pending Follow-up"
+  | "Contacted"
+  | "Confirmed"
+  | "Completed"
+  | "Cancelled";
 type BookingFollowUp = { status: AdminFollowUpStatus; note: string };
 type AdminBooking = {
   id: string;
+  databaseId?: string;
+  userId?: string;
+  fullName?: string;
   destination: string;
   packageTitle: string;
   date: string;
@@ -67,6 +114,10 @@ type AdminBooking = {
   customerName?: string;
   email?: string;
   phone?: string;
+  phoneCountryCode?: string;
+  phoneVerified?: boolean;
+  phoneVerifiedAt?: string;
+  otpMode?: "demo" | "sms";
   bookedAt?: string;
   totalAmount?: number;
   advanceAmount?: number;
@@ -82,11 +133,40 @@ type AdminBooking = {
   refundPercent?: number;
   statusHistory?: Array<{ status: string; at: string }>;
   cancellationRequest?: CancellationRequest;
+  nights?: number;
+  tripDays?: number;
+  rooms?: number;
+  selectedNearby?: string[];
+  stayOptionId?: string;
+  stayName?: string;
+  stayArea?: string;
+  stayTier?: StayTier;
+  pricePerNightAtBooking?: number;
+  priceSource?: "estimate";
+  transportMode?: string;
+  estimatedBreakdown?: EstimatedBreakdown;
+  ratesSnapshot?: PackageRates;
+  mealPreference?: MealPreference;
+  quote?: BookingQuote;
+  quoteHistory?: BookingQuote[];
+  estimateInput?: {
+    destinationId: string;
+    distanceKm: number;
+    transport: string;
+    nights: number;
+    rooms?: number;
+    stay: { tier: StayTier; estimatedPricePerRoomPerNight: number };
+    comfortStayPrice?: number;
+    selectedNearby?: string[];
+  };
 };
 type CustomerDirectoryEntry = {
   name: string;
   email: string;
   phone: string;
+  phoneCountryCode?: string;
+  phoneVerified?: boolean;
+  otpMode?: "demo" | "sms";
   signedUpAt: string;
   bookingCount: number;
 };
@@ -111,6 +191,10 @@ type SavedBookingShape = {
   name?: unknown;
   email?: unknown;
   phone?: unknown;
+  phoneCountryCode?: unknown;
+  phoneVerified?: unknown;
+  phoneVerifiedAt?: unknown;
+  otpMode?: unknown;
   bookedAt?: unknown;
   createdAt?: unknown;
   timestamp?: unknown;
@@ -128,11 +212,32 @@ type SavedBookingShape = {
   refundPercent?: unknown;
   statusHistory?: unknown;
   cancellationRequest?: unknown;
+  nights?: unknown;
+  tripDays?: unknown;
+  rooms?: unknown;
+  selectedNearby?: unknown;
+  stayOptionId?: unknown;
+  stayName?: unknown;
+  stayArea?: unknown;
+  stayTier?: unknown;
+  pricePerNightAtBooking?: unknown;
+  priceSource?: unknown;
+  transportMode?: unknown;
+  estimatedBreakdown?: unknown;
+  ratesSnapshot?: unknown;
+  mealPreference?: unknown;
+  quote?: unknown;
+  quoteHistory?: unknown;
+  estimateInput?: unknown;
 };
 type SavedCustomerShape = {
   name?: unknown;
   email?: unknown;
   phone?: unknown;
+  phoneCountryCode?: unknown;
+  phoneVerified?: unknown;
+  phoneVerifiedAt?: unknown;
+  otpMode?: unknown;
   signedUpAt?: unknown;
   createdAt?: unknown;
 };
@@ -147,12 +252,15 @@ type LuxuryDestination = {
   desc: string;
   rating: number;
   days: number;
+  region?: string;
+  blurb?: string;
 };
 
 type ProfileErrors = {
-  name?: string;
-  email?: string;
-  phone?: string;
+  name?: string | undefined;
+  email?: string | undefined;
+  phone?: string | undefined;
+  bio?: string | undefined;
 };
 
 type AdminTheme = "light" | "dark";
@@ -162,6 +270,7 @@ const ADMIN_FOLLOW_UP_STATUSES: AdminFollowUpStatus[] = [
   "Pending Follow-up",
   "Contacted",
   "Confirmed",
+  "Completed",
   "Cancelled",
 ];
 
@@ -173,7 +282,9 @@ function readBookingRecords(key: string): AdminBooking[] {
     throw new Error(`Saved ${key} data must be an array.`);
   }
 
-  return parsed.map((item, index) => {
+  const clean = cleanBookingArray(parsed as SavedBookingShape[]);
+  if (clean.length !== parsed.length) window.localStorage.setItem(key, JSON.stringify(clean));
+  return clean.map((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new Error(`Saved ${key} booking at index ${index} is invalid.`);
     }
@@ -187,6 +298,10 @@ function readBookingRecords(key: string): AdminBooking[] {
     const packageTitle = record.packageTitle ?? record.packageName ?? record.package ?? destination;
     const price = record.totalCost ?? record.price ?? record.amount ?? "Not provided";
     const guests = Number(record.guests ?? record.travelers ?? 1);
+    const storedPhone = readStoredPhone(
+      String(record.phone ?? customer.phone ?? ""),
+      typeof record.phoneCountryCode === "string" ? record.phoneCountryCode : undefined,
+    );
     return {
       id: typeof record.id === "string" ? record.id : `${key}-${index}`,
       destination: String(destination),
@@ -198,7 +313,13 @@ function readBookingRecords(key: string): AdminBooking[] {
       ...(typeof record.status === "string" ? { status: record.status } : {}),
       customerName: String(record.customerName ?? customer.name ?? record.name ?? ""),
       email: String(record.email ?? customer.email ?? ""),
-      phone: String(record.phone ?? customer.phone ?? ""),
+      phone: storedPhone.e164,
+      phoneCountryCode: storedPhone.countryCode,
+      ...(typeof record.phoneVerified === "boolean" ? { phoneVerified: record.phoneVerified } : {}),
+      ...(typeof record.phoneVerifiedAt === "string"
+        ? { phoneVerifiedAt: record.phoneVerifiedAt }
+        : {}),
+      ...(record.otpMode === "demo" || record.otpMode === "sms" ? { otpMode: record.otpMode } : {}),
       bookedAt: String(record.bookedAt ?? record.createdAt ?? record.timestamp ?? ""),
       ...(typeof record.totalAmount === "number" && Number.isFinite(record.totalAmount)
         ? { totalAmount: record.totalAmount }
@@ -245,6 +366,53 @@ function readBookingRecords(key: string): AdminBooking[] {
       !Array.isArray(record.cancellationRequest)
         ? { cancellationRequest: record.cancellationRequest as CancellationRequest }
         : {}),
+      ...(typeof record.nights === "number" ? { nights: record.nights } : {}),
+      ...(typeof record.tripDays === "number" ? { tripDays: record.tripDays } : {}),
+      ...(typeof record.rooms === "number" ? { rooms: record.rooms } : {}),
+      ...(Array.isArray(record.selectedNearby)
+        ? { selectedNearby: record.selectedNearby.filter((value): value is string => typeof value === "string") }
+        : {}),
+      ...(typeof record.stayOptionId === "string" ? { stayOptionId: record.stayOptionId } : {}),
+      ...(typeof record.stayName === "string" ? { stayName: record.stayName } : {}),
+      ...(typeof record.stayArea === "string" ? { stayArea: record.stayArea } : {}),
+      ...(record.stayTier === "Budget" || record.stayTier === "Comfort" || record.stayTier === "Premium"
+        ? { stayTier: record.stayTier }
+        : {}),
+      ...(typeof record.pricePerNightAtBooking === "number"
+        ? { pricePerNightAtBooking: record.pricePerNightAtBooking }
+        : {}),
+      ...(record.priceSource === "estimate" ? { priceSource: "estimate" as const } : {}),
+      ...(typeof record.transportMode === "string"
+        ? { transportMode: record.transportMode }
+        : {}),
+      ...(record.estimatedBreakdown &&
+      typeof record.estimatedBreakdown === "object" &&
+      !Array.isArray(record.estimatedBreakdown)
+        ? { estimatedBreakdown: record.estimatedBreakdown as EstimatedBreakdown }
+        : {}),
+      ...(record.ratesSnapshot &&
+      typeof record.ratesSnapshot === "object" &&
+      !Array.isArray(record.ratesSnapshot)
+        ? { ratesSnapshot: record.ratesSnapshot as PackageRates }
+        : {}),
+      ...(record.mealPreference &&
+      typeof record.mealPreference === "object" &&
+      !Array.isArray(record.mealPreference)
+        ? { mealPreference: record.mealPreference as MealPreference }
+        : {}),
+      ...(record.quote && typeof record.quote === "object" && !Array.isArray(record.quote)
+        ? { quote: record.quote as BookingQuote }
+        : {}),
+      ...(Array.isArray(record.quoteHistory)
+        ? { quoteHistory: record.quoteHistory as BookingQuote[] }
+        : {}),
+      ...(record.estimateInput &&
+      typeof record.estimateInput === "object" &&
+      !Array.isArray(record.estimateInput)
+        ? {
+            estimateInput: record.estimateInput as NonNullable<AdminBooking["estimateInput"]>,
+          }
+        : {}),
     };
   });
 }
@@ -261,10 +429,17 @@ function readCustomerRecords(): CustomerDirectoryEntry[] {
       throw new Error(`Saved customer record at index ${index} is invalid.`);
     }
     const record = item as SavedCustomerShape;
+    const storedPhone = readStoredPhone(
+      String(record.phone ?? ""),
+      typeof record.phoneCountryCode === "string" ? record.phoneCountryCode : undefined,
+    );
     return {
       name: String(record.name ?? ""),
       email: String(record.email ?? ""),
-      phone: String(record.phone ?? ""),
+      phone: storedPhone.e164,
+      phoneCountryCode: storedPhone.countryCode,
+      ...(typeof record.phoneVerified === "boolean" ? { phoneVerified: record.phoneVerified } : {}),
+      ...(record.otpMode === "demo" || record.otpMode === "sms" ? { otpMode: record.otpMode } : {}),
       signedUpAt: String(record.signedUpAt ?? record.createdAt ?? ""),
       bookingCount: 0,
     };
@@ -300,6 +475,8 @@ const LUXURY_DESTINATIONS: LuxuryDestination[] = destinations.map((destination) 
   category: destination.category,
   price: "₹65,000",
   image: destination.image,
+  ...(destination.region ? { region: destination.region } : {}),
+  blurb: destination.blurb,
   desc: destination.blurb,
   rating: destination.rating,
   days: destination.days,
@@ -327,13 +504,11 @@ type DestinationCardProps = {
 
 function DestinationCard({ destination, saved, onToggleWishlist, onBook }: DestinationCardProps) {
   return (
-    <article className="group overflow-hidden rounded-[1.4rem] border border-[#E8E2D6] bg-white shadow-[0_12px_35px_-25px_rgba(20,43,59,0.5)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_22px_45px_-25px_rgba(20,43,59,0.5)]">
+    <article className="group overflow-hidden rounded-[1.4rem] border border-border bg-white shadow-[0_12px_35px_-25px_rgba(20,43,59,0.5)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_22px_45px_-25px_rgba(20,43,59,0.5)]">
       <div className="relative h-52 overflow-hidden bg-[#E8E2D6]">
-        <img
-          src={destination.image}
-          alt={destination.name}
-          loading="lazy"
-          onError={handleDestinationImageError}
+        <DestinationPhoto
+          destination={destination}
+          loading="eager"
           className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
         />
         <span className="absolute left-4 top-4 rounded-full bg-[#142B3B]/85 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#E6D1A8] backdrop-blur">
@@ -355,7 +530,7 @@ function DestinationCard({ destination, saved, onToggleWishlist, onBook }: Desti
       </div>
       <div className="p-5">
         <div className="flex items-center justify-between gap-3">
-          <p className="flex min-w-0 items-center gap-1.5 truncate text-xs font-semibold uppercase tracking-wide text-[#8B7856]">
+          <p className="flex min-w-0 items-center gap-1.5 truncate text-xs font-semibold uppercase tracking-wide text-slate-700">
             <MapPin className="h-3.5 w-3.5 shrink-0" />
             {destination.country}
           </p>
@@ -367,10 +542,10 @@ function DestinationCard({ destination, saved, onToggleWishlist, onBook }: Desti
         <h3 className="mt-2 font-display text-xl font-semibold text-[#142B3B]">
           {destination.name}
         </h3>
-        <p className="mt-2 min-h-10 text-sm leading-5 text-slate-500">{destination.desc}</p>
-        <div className="mt-4 flex items-end justify-between border-t border-[#EEE9DF] pt-4">
+        <p className="mt-2 min-h-10 text-sm leading-5 text-slate-700">{destination.desc}</p>
+        <div className="mt-4 flex items-end justify-between border-t border-border pt-4">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-400">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-700">
               From
             </p>
             <p className="mt-0.5 font-display text-lg font-semibold text-[#142B3B]">
@@ -387,6 +562,85 @@ function DestinationCard({ destination, saved, onToggleWishlist, onBook }: Desti
         </div>
       </div>
     </article>
+  );
+}
+
+type UpcomingTripsAlertBannerProps = {
+  alerts: Array<{ booking: AdminBooking; daysRemaining: number }>;
+  money: (amount: number) => string;
+  onViewBookings?: () => void;
+};
+
+function UpcomingTripsAlertBanner({
+  alerts,
+  money,
+  onViewBookings,
+}: UpcomingTripsAlertBannerProps) {
+  if (alerts.length === 0) return null;
+  return (
+    <section
+      aria-label="Upcoming Trips Alert"
+      className="rounded-2xl border-2 border-[#C5A46D] bg-[#142B3B] p-5 text-white shadow-lg sm:p-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#C5A46D] text-[#142B3B]">
+            <CalendarClock className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="font-display text-xl font-semibold text-white">Upcoming Trips Alert</h2>
+            <p className="text-xs text-[#E4C98F]">
+              {alerts.length} active trip{alerts.length === 1 ? "" : "s"} departing within the next
+              3 days
+            </p>
+          </div>
+        </div>
+        {onViewBookings && (
+          <button
+            type="button"
+            onClick={onViewBookings}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#C5A46D] px-4 py-2 text-xs font-bold text-[#142B3B] transition hover:bg-[#D5B980]"
+          >
+            Open Customer Bookings <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {alerts.map(({ booking, daysRemaining }) => {
+          const fullyPaid = isBookingFullyPaid(booking);
+          const customerName = booking.fullName || booking.customerName || "Customer";
+          return (
+            <div
+              key={booking.id}
+              className="flex flex-col justify-between gap-3 rounded-xl border border-white/15 bg-white/10 p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="rounded-full bg-amber-300 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#142B3B]">
+                  {formatUpcomingStartLabel(daysRemaining)}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                    fullyPaid
+                      ? "bg-emerald-200 text-emerald-950"
+                      : "bg-rose-200 text-rose-950"
+                  }`}
+                >
+                  {fullyPaid
+                    ? "Balance Paid"
+                    : `Balance Pending${booking.balanceAmount ? ` · ${money(booking.balanceAmount)}` : ""}`}
+                </span>
+              </div>
+              <div>
+                <p className="font-semibold text-white">{customerName}</p>
+                <p className="mt-0.5 text-xs text-white/90">
+                  {booking.destination} · {formatBookingDate(booking.date)}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -419,12 +673,26 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   );
   const [adminFollowUps, setAdminFollowUps] =
     useState<Record<string, BookingFollowUp>>(readBookingFollowUps);
+  const adminFollowUpsRef = useRef(adminFollowUps);
+  adminFollowUpsRef.current = adminFollowUps;
   const [paymentFilter, setPaymentFilter] = useState<"all" | PaymentStatus>("all");
+  const [customerDetailsSearch, setCustomerDetailsSearch] = useState("");
   const [advanceReferences, setAdvanceReferences] = useState<Record<string, string>>({});
+  const autoCompletingIdsRef = useRef<Set<string>>(new Set());
+  const autoCompleteRunnerRef = useRef<(ids: string[]) => void>(() => {});
   const [refundReferences, setRefundReferences] = useState<Record<string, string>>({});
+  const [pendingBookingDeletion, setPendingBookingDeletion] = useState<string | null>(null);
+  const [deletingBookingId, setDeletingBookingId] = useState<string | null>(null);
+  const [deletedBookingIds, setDeletedBookingIds] = useState<Set<string>>(
+    () => new Set(readDeletedBookingIds()),
+  );
+  const [mealDrafts, setMealDrafts] = useState<Record<string, MealPreference>>({});
+  const [mealErrors, setMealErrors] = useState<Record<string, string>>({});
   const [legacyBookings, setLegacyBookings] = useState<AdminBooking[]>(() =>
     readBookingRecords("wwz_customer_bookings"),
   );
+  const [remoteBookings, setRemoteBookings] = useState<CustomerBookingRecord[]>([]);
+  const [remoteBookingError, setRemoteBookingError] = useState("");
   const [storedCustomers, setStoredCustomers] =
     useState<CustomerDirectoryEntry[]>(readCustomerRecords);
 
@@ -455,7 +723,42 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const refreshBookings = async () => {
+      try {
+        const rows = await loadBookingsForAdmin();
+        if (active) {
+          const deleted = new Set(readDeletedBookingIds());
+          setDeletedBookingIds(deleted);
+          setRemoteBookings(rows.filter((row) => !isBookingDeleted(row, deleted)));
+          setRemoteBookingError("");
+        }
+      } catch (caught) {
+        if (active) {
+          setRemoteBookingError(caught instanceof Error ? caught.message : "Could not load Supabase bookings.");
+        }
+      }
+    };
+    const onFocus = () => void refreshBookings();
+    const onSyncError = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      setRemoteBookingError(detail || "Could not save booking changes to Supabase.");
+    };
+    void refreshBookings();
+    window.addEventListener(BOOKINGS_CHANGED_EVENT, onFocus);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("wwz-booking-sync-error", onSyncError);
+    return () => {
+      active = false;
+      window.removeEventListener(BOOKINGS_CHANGED_EVENT, onFocus);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("wwz-booking-sync-error", onSyncError);
+    };
+  }, []);
+
+  useEffect(() => {
     const refreshCustomerData = (event?: StorageEvent) => {
+      setDeletedBookingIds(new Set(readDeletedBookingIds()));
       if (!event || event.key === null || event.key === "wwz_customer_bookings") {
         setLegacyBookings(readBookingRecords("wwz_customer_bookings"));
       }
@@ -537,19 +840,16 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     setProfileErrors((current) => ({ ...current, [field]: undefined }));
   };
 
-  const saveProfileChanges = (event: React.FormEvent<HTMLFormElement>) => {
+  const saveProfileChanges = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = profileDraft.name.trim();
     const email = profileDraft.email.trim();
-    const phone = profileDraft.phone.trim();
-    const phoneDigits = phone.replace(/\D/g, "").length;
+    const phoneValidation = validatePhone(profileDraft.phoneCountryCode, profileDraft.phone);
     const errors: ProfileErrors = {};
 
     if (!name) errors.name = "Enter your full name.";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = "Enter a valid email address.";
-    if (!/^\+?[0-9\s().-]+$/.test(phone) || phoneDigits < 7 || phoneDigits > 15) {
-      errors.phone = "Enter a valid phone number with 7 to 15 digits.";
-    }
+    if (!phoneValidation.valid) errors.phone = phoneValidation.message;
 
     if (Object.keys(errors).length > 0) {
       setProfileErrors(errors);
@@ -557,8 +857,21 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       return;
     }
 
-    const updatedProfile = { ...profileDraft, name, email, phone };
-    updateProfile(updatedProfile);
+    const phone = toE164(profileDraft.phoneCountryCode, profileDraft.phone);
+    const updatedProfile = {
+      ...profileDraft,
+      name,
+      email,
+      phone,
+      bio: profileDraft.bio.trim(),
+    };
+    try {
+      await updateProfile(updatedProfile);
+    } catch (caught) {
+      console.error("Profile form save failed", caught);
+      notify(caught instanceof Error ? caught.message : "Could not save your profile. Please try again.", "error");
+      return;
+    }
     setProfileDraft(updatedProfile);
     setProfileErrors({});
     setIsProfileEditing(false);
@@ -590,10 +903,27 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   const bookingsById = new Map<string, AdminBooking>();
   for (const booking of legacyBookings) bookingsById.set(booking.id, booking);
   for (const booking of bookings) {
-    bookingsById.set(booking.id, { ...bookingsById.get(booking.id), ...booking });
+    const storedPhone = readStoredPhone(booking.phone ?? "", booking.phoneCountryCode);
+    bookingsById.set(booking.id, {
+      ...bookingsById.get(booking.id),
+      ...booking,
+      phone: storedPhone.e164,
+      phoneCountryCode: storedPhone.countryCode,
+    });
+  }
+  for (const booking of remoteBookings) {
+    const storedPhone = readStoredPhone(booking.phone ?? "", booking.phoneCountryCode);
+    bookingsById.set(booking.id, {
+      ...bookingsById.get(booking.id),
+      ...booking,
+      phone: storedPhone.e164,
+      phoneCountryCode: storedPhone.countryCode,
+    });
   }
   const allBookings = Array.from(bookingsById.values()).filter(
-    (booking) => booking.customerName?.trim() || booking.email?.trim() || booking.phone?.trim(),
+    (booking) =>
+      !isBookingDeleted(booking, deletedBookingIds) &&
+      (booking.customerName?.trim() || booking.email?.trim() || booking.phone?.trim()),
   );
   const customersByIdentity = new Map<string, CustomerDirectoryEntry>();
   for (const customer of storedCustomers) {
@@ -608,6 +938,16 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       name: booking.customerName || existing?.name || "Customer",
       email: booking.email || existing?.email || "",
       phone: booking.phone || existing?.phone || "",
+      ...(booking.phoneCountryCode
+        ? { phoneCountryCode: booking.phoneCountryCode }
+        : existing?.phoneCountryCode
+          ? { phoneCountryCode: existing.phoneCountryCode }
+          : {}),
+      ...(booking.phoneVerified !== undefined
+        ? { phoneVerified: booking.phoneVerified, otpMode: booking.otpMode }
+        : existing?.phoneVerified !== undefined
+          ? { phoneVerified: existing.phoneVerified, otpMode: existing.otpMode }
+          : {}),
       signedUpAt: existing?.signedUpAt || booking.bookedAt || "",
       bookingCount: (existing?.bookingCount ?? 0) + 1,
     });
@@ -615,48 +955,156 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   const customerDirectory = Array.from(customersByIdentity.values()).sort((first, second) =>
     first.name.localeCompare(second.name),
   );
-  const getAdminStatus = (bookingId: string) =>
-    adminFollowUps[bookingId]?.status ?? "Pending Follow-up";
-  const pendingFollowUps = allBookings.filter(
+  const getAdminStatus = (bookingId: string): AdminFollowUpStatus => {
+    const booking = bookingsById.get(bookingId);
+    if (booking?.status === "Completed") return "Completed";
+    return adminFollowUps[bookingId]?.status ?? "Pending Follow-up";
+  };
+  const isCompletedBooking = (booking: AdminBooking) =>
+    booking.status === "Completed" || adminFollowUps[booking.id]?.status === "Completed";
+  const activeBookings = allBookings.filter(
+    (booking) => booking.status !== "Cancelled" && !isCompletedBooking(booking),
+  );
+  const completedBookings = allBookings
+    .filter((booking) => booking.status !== "Cancelled" && isCompletedBooking(booking))
+    .sort((first, second) => {
+      const firstCompletedAt =
+        first.statusHistory?.find((item) => item.status === "Completed")?.at ??
+        first.date ??
+        first.bookedAt ??
+        "";
+      const secondCompletedAt =
+        second.statusHistory?.find((item) => item.status === "Completed")?.at ??
+        second.date ??
+        second.bookedAt ??
+        "";
+      return secondCompletedAt.localeCompare(firstCompletedAt);
+    });
+  const pendingFollowUps = activeBookings.filter(
     (booking) => getAdminStatus(booking.id) === "Pending Follow-up",
   );
-  const confirmedTrips = allBookings.filter(
+  const upcomingTripsAlerts = activeBookings
+    .flatMap((booking) => {
+      const daysRemaining = getUpcomingDaysRemaining(booking.date);
+      return daysRemaining === null ? [] : [{ booking, daysRemaining }];
+    })
+    .sort((first, second) => first.daysRemaining - second.daysRemaining);
+  const confirmedTrips = activeBookings.filter(
     (booking) => getAdminStatus(booking.id) === "Confirmed",
   ).length;
   const topWishlistedPlace = wishlistLeaderboard.find((entry) => entry.totalLikes > 0);
+  const deleteBookingRecord = async (booking: AdminBooking, confirmation?: string): Promise<boolean> => {
+    if (confirmation && !window.confirm(confirmation)) return false;
+    try {
+      const removedFromSupabase = await deleteAdminBookingFromSupabase(booking as CustomerBookingRecord);
+      const deletedIds = removeCustomerBookingLocalCopies(booking as CustomerBookingRecord);
+      setDeletedBookingIds(new Set(deletedIds));
+      setRemoteBookings((current) => current.filter((item) => item.id !== booking.id));
+      setLegacyBookings((current) => current.filter((item) => item.id !== booking.id));
+      const nextFollowUps = { ...adminFollowUps };
+      delete nextFollowUps[booking.id];
+      setAdminFollowUps(nextFollowUps);
+      try {
+        window.localStorage.setItem(ADMIN_FOLLOW_UP_STORAGE_KEY, JSON.stringify(nextFollowUps));
+      } catch {
+        // The booking row and booking caches are already deleted.
+      }
+      setAdvanceReferences((current) => {
+        const next = { ...current };
+        delete next[booking.id];
+        return next;
+      });
+      setRefundReferences((current) => {
+        const next = { ...current };
+        delete next[booking.id];
+        return next;
+      });
+      setMealDrafts((current) => {
+        const next = { ...current };
+        delete next[booking.id];
+        return next;
+      });
+      setMealErrors((current) => {
+        const next = { ...current };
+        delete next[booking.id];
+        return next;
+      });
+      window.dispatchEvent(new Event(ADMIN_FOLLOW_UPS_CHANGED_EVENT));
+      notify(removedFromSupabase
+        ? `Booking ${booking.id} permanently deleted.`
+        : `Booking ${booking.id} was not found in Supabase; its local copies were removed.`);
+      return true;
+    } catch (caught) {
+      notify(caught instanceof Error ? caught.message : "Could not delete the booking.", "error");
+      return false;
+    }
+  };
+  const saveFollowUpEntry = (bookingId: string, updates: Partial<BookingFollowUp>) => {
+    const current = adminFollowUpsRef.current;
+    const nextFollowUps: Record<string, BookingFollowUp> = {
+      ...current,
+      [bookingId]: {
+        status:
+          bookingsById.get(bookingId)?.status === "Completed"
+            ? "Completed"
+            : (current[bookingId]?.status ?? "Pending Follow-up"),
+        note: current[bookingId]?.note ?? "",
+        ...updates,
+      },
+    };
+    adminFollowUpsRef.current = nextFollowUps;
+    window.localStorage.setItem(ADMIN_FOLLOW_UP_STORAGE_KEY, JSON.stringify(nextFollowUps));
+    setAdminFollowUps(nextFollowUps);
+    window.dispatchEvent(new Event(ADMIN_FOLLOW_UPS_CHANGED_EVENT));
+  };
   const updateBookingFollowUp = (bookingId: string, updates: Partial<BookingFollowUp>) => {
     const booking = allBookings.find((item) => item.id === bookingId);
+    if (updates.status === "Cancelled" && booking) {
+      setPendingBookingDeletion(bookingId);
+      return;
+    }
     const currentStatus = getAdminStatus(bookingId);
     if (
       updates.status === "Confirmed" &&
       currentStatus !== "Confirmed" &&
       booking &&
-      !canSetConfirmed(currentStatus, getPaymentStatus(booking))
+      !canSetConfirmed(currentStatus, getPaymentStatus(booking), booking.quote?.status)
     ) {
-      notify("Advance not received yet.", "error");
+      notify(
+        booking.quote?.status !== "accepted"
+          ? "Quote not accepted yet."
+          : "Advance not received yet.",
+        "error",
+      );
       return;
     }
 
     if (updates.status === "Confirmed" && currentStatus !== "Confirmed" && booking) {
       const confirmedAt = new Date().toISOString();
-      updateCustomerBooking(bookingId, (current) => ({
+      void persistBookingUpdate(bookingId, (current) => ({
         ...current,
+        status: "Confirmed",
         statusHistory: [...(current.statusHistory ?? []), { status: "Confirmed", at: confirmedAt }],
       }));
     }
-    const nextFollowUps = {
-      ...adminFollowUps,
-      [bookingId]: {
-        status: getAdminStatus(bookingId),
-        note: adminFollowUps[bookingId]?.note ?? "",
-        ...updates,
-      },
-    };
-    window.localStorage.setItem(ADMIN_FOLLOW_UP_STORAGE_KEY, JSON.stringify(nextFollowUps));
-    setAdminFollowUps(nextFollowUps);
-    window.dispatchEvent(new Event(ADMIN_FOLLOW_UPS_CHANGED_EVENT));
+    if (updates.status === "Completed" && currentStatus !== "Completed" && booking) {
+      const completedAt = new Date().toISOString();
+      void persistBookingUpdate(bookingId, (current) => ({
+        ...current,
+        status: "Completed",
+        statusHistory:
+          current.status === "Completed"
+            ? (current.statusHistory ?? [])
+            : [...(current.statusHistory ?? []), { status: "Completed", at: completedAt }],
+      })).then((saved) => {
+        if (saved) {
+          notify(`Booking ${bookingId} marked as Completed and moved to Customer Details.`);
+        }
+      });
+    }
+    saveFollowUpEntry(bookingId, updates);
   };
-  const updatePaymentStatus = (
+  const updatePaymentStatus = async (
     booking: AdminBooking,
     nextStatus: PaymentStatus,
     updates: Partial<CustomerBookingRecord>,
@@ -664,12 +1112,33 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     try {
       const currentStatus = getPaymentStatus(booking);
       const paymentStatus = transitionPaymentStatus(currentStatus, nextStatus);
-      updateCustomerBooking(booking.id, (current) => ({
+      const nowIso = new Date().toISOString();
+      const willAutoComplete = shouldAutoCompleteBooking({
+        ...booking,
+        ...updates,
+        paymentStatus,
+      });
+      const saved = await persistBookingUpdate(booking.id, (current) => ({
         ...current,
         ...updates,
         paymentStatus,
+        ...(willAutoComplete
+          ? {
+              status: "Completed",
+              statusHistory: [
+                ...(current.statusHistory ?? []),
+                { status: "Completed", at: nowIso },
+              ],
+            }
+          : {}),
       }));
-      notify(`Payment status updated to ${paymentStatus.replaceAll("_", " ")}.`);
+      if (!saved) return;
+      if (willAutoComplete) {
+        saveFollowUpEntry(booking.id, { status: "Completed" });
+        notify(`Balance received. Booking ${booking.id} marked Completed and moved to Customer Details.`);
+      } else {
+        notify(`Payment status updated to ${paymentStatus.replaceAll("_", " ")}.`);
+      }
     } catch (caught) {
       notify(
         caught instanceof Error ? caught.message : "Could not update payment status.",
@@ -684,7 +1153,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       return;
     }
     if (!window.confirm(`Confirm that the advance for booking ${booking.id} was received?`)) return;
-    updatePaymentStatus(booking, "advance_received", {
+    void updatePaymentStatus(booking, "advance_received", {
       advanceReceivedAt: new Date().toISOString(),
       advanceReference: advanceReferences[booking.id]?.trim() || booking.advanceReference || "",
     });
@@ -695,20 +1164,48 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       return;
     }
     if (!window.confirm(`Confirm that the balance for booking ${booking.id} was received?`)) return;
-    updatePaymentStatus(booking, "fully_paid", {
+    void updatePaymentStatus(booking, "fully_paid", {
       balanceReceivedAt: new Date().toISOString(),
     });
   };
-  const approveCancellation = (booking: AdminBooking) => {
+  const persistBookingUpdate = async (
+    bookingId: string,
+    update: (booking: CustomerBookingRecord) => CustomerBookingRecord,
+  ) => {
+    const previous = allBookings.find((item) => item.id === bookingId) as CustomerBookingRecord | undefined;
+    if (!previous) return false;
+    let updated: CustomerBookingRecord;
+    try {
+      updated = updateCustomerBooking(bookingId, update, { persistRemote: false });
+      await persistAdminBookingChanges(updated);
+      setRemoteBookings((current) => {
+        if (isBookingDeleted(updated, new Set(readDeletedBookingIds()))) {
+          return current.filter((item) => !isBookingDeleted(item, new Set(readDeletedBookingIds())));
+        }
+        if (!updated.databaseId && !current.some((item) => item.id === bookingId)) {
+          return current;
+        }
+        const replaced = current.map((item) => (item.id === bookingId ? updated : item));
+        return replaced.some((item) => item.id === bookingId) ? replaced : [updated, ...replaced];
+      });
+      window.dispatchEvent(new Event(BOOKINGS_CHANGED_EVENT));
+      return true;
+    } catch (caught) {
+      try {
+        updateCustomerBooking(bookingId, () => previous, { persistRemote: false });
+      } catch {
+        // The remote list remains authoritative if the local copy could not be restored.
+      }
+      notify(caught instanceof Error ? caught.message : "Could not save the booking update.", "error");
+      return false;
+    }
+  };
+  const approveCancellation = async (booking: AdminBooking) => {
     if (!booking.cancellationRequest || booking.cancellationRequest.status !== "requested") return;
-    if (!window.confirm(`Approve cancellation for booking ${booking.id}?`)) return;
-    updateCustomerBooking(booking.id, (current) => ({
-      ...current,
-      status: "Cancelled",
-      cancellationRequest: { ...current.cancellationRequest!, status: "approved" },
-    }));
-    updateBookingFollowUp(booking.id, { status: "Cancelled" });
-    notify(`Cancellation approved for booking ${booking.id}.`);
+    await deleteBookingRecord(
+      booking,
+      `Approve the cancellation and permanently delete booking ${booking.id}? Its related payment and cancellation records will also be removed.`,
+    );
   };
   const rejectCancellation = (booking: AdminBooking) => {
     if (!booking.cancellationRequest || booking.cancellationRequest.status !== "requested") return;
@@ -740,9 +1237,180 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     }));
     notify(`Refund recorded for booking ${booking.id}.`);
   };
-  const visibleBookings = allBookings.filter(
+  const visibleBookings = activeBookings.filter(
     (booking) => paymentFilter === "all" || getPaymentStatus(booking) === paymentFilter,
   );
+  const completedSearchQuery = customerDetailsSearch.trim().toLowerCase();
+  const filteredCompletedBookings = completedBookings.filter((booking) => {
+    if (!completedSearchQuery) return true;
+    const profileName = booking.fullName || booking.customerName || "";
+    const searchable = [
+      profileName,
+      booking.email ?? "",
+      booking.phone ?? "",
+      booking.destination,
+      booking.packageTitle,
+      booking.id,
+    ]
+      .join(" ")
+      .toLowerCase();
+    return searchable.includes(completedSearchQuery);
+  });
+  const exportBookingsCsv = () => {
+    const headers = [
+      "bookingId",
+      "destination",
+      "date",
+      "travellers",
+      "vegTravellers",
+      "nonVegTravellers",
+      "quoteStatus",
+      "quoteVersion",
+      "total",
+      "advance",
+      "balance",
+      "nearbyPlaces",
+      "stayName",
+      "stayTier",
+      "nights",
+      "tripDays",
+      "transport",
+      "travelEstimate",
+      "stayEstimate",
+      "mealEstimate",
+      "sightseeingEstimate",
+      "localTransportEstimate",
+      "serviceChargeEstimate",
+    ];
+    const cell = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+    const rows = allBookings.map((booking) => {
+      const split = booking.mealPreference;
+      const breakdown = booking.estimatedBreakdown;
+      return [
+        booking.id,
+        booking.destination,
+        booking.date,
+        booking.guests,
+        split?.vegTravellers ?? 0,
+        split?.nonVegTravellers ?? booking.guests,
+        booking.quote?.status ?? "none",
+        booking.quote?.version ?? 0,
+        booking.quote?.totalAmount ?? booking.totalAmount ?? "",
+        booking.quote?.advanceAmount ?? booking.advanceAmount ?? "",
+        booking.quote?.balanceAmount ?? booking.balanceAmount ?? "",
+        (booking.selectedNearby ?? []).join("; "),
+        booking.stayName ?? "",
+        booking.stayTier ?? "",
+        booking.nights ?? "",
+        booking.tripDays ?? "",
+        booking.transportMode ?? "",
+        breakdown?.travel ?? "",
+        breakdown?.stay ?? "",
+        breakdown?.meals ?? "",
+        breakdown?.sightseeing ?? "",
+        breakdown?.localTransport ?? "",
+        breakdown?.serviceCharge ?? "",
+      ].map(cell).join(",");
+    });
+    const blob = new Blob([[headers.map(cell).join(","), ...rows].join("\r\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "wanderworld-customer-bookings.csv";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+  const mealPreferenceFor = (booking: AdminBooking): MealPreference =>
+    mealDrafts[booking.id] ??
+    booking.mealPreference ?? {
+      vegTravellers: 0,
+      nonVegTravellers: booking.guests,
+      setBy: "default",
+    };
+  const saveMealPreference = (booking: AdminBooking) => {
+    const preference = mealPreferenceFor(booking);
+    const errors = validateMealPreference(preference, booking.guests);
+    if (errors.length) {
+      setMealErrors((current) => ({ ...current, [booking.id]: errors.join(" ") }));
+      return;
+    }
+    updateCustomerBooking(booking.id, (current) => ({
+      ...current,
+      mealPreference: { ...preference, setBy: "admin", setAt: new Date().toISOString() },
+    }));
+    setMealErrors((current) => ({ ...current, [booking.id]: "" }));
+    setMealDrafts((current) => ({ ...current, [booking.id]: { ...preference, setBy: "admin" } }));
+    notify("Meal preference saved.");
+  };
+  const sendQuote = async (booking: AdminBooking) => {
+    const adminStatus = getAdminStatus(booking.id);
+    if (adminStatus !== "Contacted" && adminStatus !== "Confirmed") {
+      notify("Contact the customer before sending a quote.", "error");
+      return;
+    }
+    const preference = mealPreferenceFor(booking);
+    const errors = validateMealPreference(preference, booking.guests);
+    if (errors.length) {
+      setMealErrors((current) => ({ ...current, [booking.id]: errors.join(" ") }));
+      return;
+    }
+    try {
+      const { quote: calculatedQuote, history } = createBookingQuote({
+        booking: booking as CustomerBookingRecord,
+        preference,
+        displayCurrencyRate: CURRENCIES.find((item) => item.code === "INR")?.rate ?? 83,
+      });
+      const quote: BookingQuote = {
+        ...calculatedQuote,
+        hasUnread: true,
+        customerMessage: `WanderWorld has sent quote version ${calculatedQuote.version} for ${booking.destination}. Review the breakdown and reply from My Trips if you would like to proceed.`,
+      };
+      const oldTotal = booking.quote?.totalAmount ?? booking.totalAmount ?? 0;
+      if (quote.totalAmount > oldTotal && !window.confirm("The new meal preference increases the estimate. Send the higher quote anyway?")) {
+        return;
+      }
+      const paymentStatus = getPaymentStatus(booking);
+      const advanceReceived = paymentStatus === "advance_received" || paymentStatus === "fully_paid";
+      if (advanceReceived && !window.confirm("An advance has already been received. Send this revision with the same advance and an updated balance?")) {
+        return;
+      }
+      if (!window.confirm(`Send quote version ${quote.version} for ${money(quote.totalAmount)}?`)) {
+        return;
+      }
+      const saved = await persistBookingUpdate(booking.id, (current) => {
+        const next: CustomerBookingRecord = {
+          ...current,
+          totalAmount: quote.totalAmount,
+          advanceAmount: quote.advanceAmount,
+          balanceAmount: quote.balanceAmount,
+          totalCost: money(quote.totalAmount),
+          price: money(quote.totalAmount),
+          mealPreference: { ...preference, setBy: "admin", setAt: new Date().toISOString() },
+          quote,
+          quoteHistory: history,
+        };
+        if (paymentStatus === "fully_paid" && quote.balanceAmount > 0) {
+          next.paymentStatus = "advance_received";
+          delete next.balanceReceivedAt;
+        }
+        return next;
+      });
+      if (!saved) return;
+      createAdminNotification({
+        kind: "quoteSent",
+        title: "Quote sent",
+        message: `Quote v${quote.version} sent for ${booking.destination} (${booking.id}).`,
+        dedupeKey: `quote:${booking.id}:${quote.version}`,
+      });
+      setMealErrors((current) => ({ ...current, [booking.id]: "" }));
+      setMealDrafts((current) => ({ ...current, [booking.id]: { ...preference, setBy: "admin" } }));
+      notify(`Quote version ${quote.version} sent.`);
+    } catch (caught) {
+      notify(caught instanceof Error ? caught.message : "Could not send this quote.", "error");
+    }
+  };
   useEffect(() => {
     const processReminders = () => {
       try {
@@ -774,6 +1442,37 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [allBookings, adminFollowUps]);
+  const autoCompleteIdsKey = allBookings
+    .filter((booking) => shouldAutoCompleteBooking(booking))
+    .map((booking) => booking.id)
+    .join(",");
+  autoCompleteRunnerRef.current = (ids: string[]) => {
+    for (const bookingId of ids) {
+      if (autoCompletingIdsRef.current.has(bookingId)) continue;
+      autoCompletingIdsRef.current.add(bookingId);
+      const completedAt = new Date().toISOString();
+      void persistBookingUpdate(bookingId, (current) => ({
+        ...current,
+        status: "Completed",
+        statusHistory:
+          current.status === "Completed"
+            ? (current.statusHistory ?? [])
+            : [...(current.statusHistory ?? []), { status: "Completed", at: completedAt }],
+      }))
+        .then((saved) => {
+          if (saved) {
+            saveFollowUpEntry(bookingId, { status: "Completed" });
+          }
+        })
+        .finally(() => {
+          autoCompletingIdsRef.current.delete(bookingId);
+        });
+    }
+  };
+  useEffect(() => {
+    if (!autoCompleteIdsKey) return;
+    autoCompleteRunnerRef.current(autoCompleteIdsKey.split(",").filter(Boolean));
+  }, [autoCompleteIdsKey]);
   const openBooking = (destination: LuxuryDestination) => setBookingModal(destination);
   const pageHeading =
     activeTab === "explore"
@@ -782,17 +1481,21 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
         ? "Packages & Destinations"
         : activeTab === "bookings"
           ? "Customer Bookings"
-          : activeTab === "customers"
-            ? "Customers"
-            : activeTab === "wishlist"
-              ? "Wishlist Analytics"
-              : activeTab === "reviews"
-                ? "Travel journal"
-                : activeTab === "profile"
-                  ? "Admin Profile"
-                  : activeTab === "settings"
-                    ? "Settings"
-                    : "Dashboard";
+          : activeTab === "customer-details"
+            ? "Customer Details"
+            : activeTab === "customers"
+              ? "Customers"
+              : activeTab === "wishlist"
+                ? "Wishlist Analytics"
+                : activeTab === "feedback"
+                  ? "Customer Feedback"
+                  : activeTab === "reviews"
+                    ? "Travel journal"
+                    : activeTab === "profile"
+                      ? "Admin Profile"
+                      : activeTab === "settings"
+                        ? "Settings"
+                        : "Dashboard";
 
   return (
     <AdminLayout
@@ -801,6 +1504,8 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       onLogout={onLogout}
       theme={theme}
       pendingBookingCount={pendingFollowUps.length}
+      completedBookingCount={completedBookings.length}
+      upcomingReminderCount={upcomingTripsAlerts.length}
       pageTitle={pageHeading}
     >
       <div className="mx-auto max-w-[1440px] space-y-7">
@@ -824,6 +1529,11 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
 
         {activeTab === "dashboard" && (
           <section className="space-y-7">
+            <UpcomingTripsAlertBanner
+              alerts={upcomingTripsAlerts}
+              money={money}
+              onViewBookings={() => setActiveTab("bookings")}
+            />
             <div className="grid gap-6 xl:grid-cols-[1.35fr_0.65fr]">
               <div className="relative isolate min-h-[310px] overflow-hidden rounded-[1.75rem] bg-[#142B3B] p-7 text-white shadow-[0_25px_60px_-35px_rgba(20,43,59,0.8)] sm:p-10">
                 <img
@@ -890,7 +1600,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   <h1 className="mt-5 font-display text-3xl font-semibold leading-tight sm:text-5xl">
                     Welcome back, Dharsini.
                   </h1>
-                  <p className="mt-3 max-w-lg text-sm leading-6 text-white/75 sm:text-base">
+                  <p className="mt-3 max-w-lg text-sm leading-6 text-white sm:text-base">
                     Manage incoming travel bookings, follow up with customers, and track
                     top-performing destinations.
                   </p>
@@ -916,20 +1626,20 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                     <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#E4C98F]">
                       Follow-up queue
                     </p>
-                    <span className="rounded-full border border-[#C5A46D]/30 px-2 py-0.5 text-[9px] font-semibold text-white/75">
+                    <span className="rounded-full border border-[#C5A46D]/30 px-2 py-0.5 text-[9px] font-semibold text-white">
                       {pendingFollowUps.length} pending
                     </span>
                   </div>
                   <h2 className="mt-3 font-display text-lg font-semibold leading-tight text-white">
                     {pendingFollowUps[0]?.customerName || "All caught up"}
                   </h2>
-                  <p className="mt-1 line-clamp-2 text-xs leading-5 text-white/65">
+                  <p className="mt-1 line-clamp-2 text-xs leading-5 text-white">
                     {pendingFollowUps[0]
                       ? `${pendingFollowUps[0].destination} · ${pendingFollowUps[0].packageTitle}`
                       : "New customer requests will appear here."}
                   </p>
                   {pendingFollowUps[0] ? (
-                    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/10 pt-3 text-[10px] text-white/75">
+                    <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-white/10 pt-3 text-[10px] text-white">
                       <span className="inline-flex items-center gap-1.5">
                         <CalendarDays className="h-3.5 w-3.5 text-[#E4C98F]" />
                         {formatBookingDate(pendingFollowUps[0].date)}
@@ -981,11 +1691,11 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   return (
                     <article
                       key={stat.label}
-                      className="rounded-2xl border border-[#E8E2D6] bg-white p-4 shadow-sm sm:p-5"
+                      className="rounded-2xl border border-border bg-white p-4 shadow-sm sm:p-5"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-slate-500">{stat.label}</p>
-                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5F2EA] text-[#9A8054]">
+                        <p className="text-xs font-semibold text-slate-700">{stat.label}</p>
+                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F5F2EA] text-slate-700">
                           <Icon className="h-4 w-4" />
                         </span>
                       </div>
@@ -993,7 +1703,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                         {stat.value}
                       </p>
                       {"detail" in stat && (
-                        <p className="mt-1 text-xs text-slate-400">{stat.detail}</p>
+                        <p className="mt-1 text-xs text-slate-700">{stat.detail}</p>
                       )}
                     </article>
                   );
@@ -1001,10 +1711,10 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
               </div>
             </div>
 
-            <section className="rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-6">
-              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EEE9DF] pb-4">
+            <section className="rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A8054]">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-700">
                     Operations queue
                   </p>
                   <h2 className="mt-1 font-display text-xl font-semibold text-[#142B3B]">
@@ -1014,13 +1724,13 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveTab("bookings")}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#80683F] hover:text-[#142B3B]"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-[#142B3B]"
                 >
                   All bookings <ArrowRight className="h-3.5 w-3.5" />
                 </button>
               </div>
               {pendingFollowUps.length === 0 ? (
-                <p className="py-7 text-center text-sm text-slate-500">
+                <p className="py-7 text-center text-sm text-slate-700">
                   No booking requests are waiting for follow-up.
                 </p>
               ) : (
@@ -1030,19 +1740,19 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                       key={booking.id}
                       type="button"
                       onClick={() => setActiveTab("bookings")}
-                      className="flex w-full flex-wrap items-center justify-between gap-3 py-4 text-left transition hover:bg-[#FBFAF7]"
+                      className="flex w-full flex-wrap items-center justify-between gap-3 py-4 text-left transition hover:bg-white"
                     >
                       <span>
                         <span className="block font-semibold text-[#142B3B]">
                           {booking.customerName || "Customer details unavailable"}
                         </span>
-                        <span className="mt-1 block text-xs text-slate-500">
+                        <span className="mt-1 block text-xs text-slate-700">
                           {booking.destination} · {booking.packageTitle}
                         </span>
                       </span>
-                      <span className="flex items-center gap-3 text-xs text-slate-500">
+                      <span className="flex items-center gap-3 text-xs text-slate-700">
                         {formatBookedAt(booking.bookedAt)}
-                        <ArrowRight className="h-4 w-4 text-[#9A8054]" />
+                        <ArrowRight className="h-4 w-4 text-slate-700" />
                       </span>
                     </button>
                   ))}
@@ -1055,25 +1765,25 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
         {activeTab === "explore" && (
           <section className="space-y-6">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
                 Find your somewhere
               </p>
               <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
                 Explore destinations
               </h1>
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-slate-700">
                 A considered collection of places worth travelling for.
               </p>
             </div>
-            <div className="flex flex-col gap-4 rounded-2xl border border-[#E8E2D6] bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-4 rounded-2xl border border-border bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
               <label className="relative block w-full lg:max-w-sm">
                 <span className="sr-only">Search destinations</span>
-                <Compass className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9A8054]" />
+                <Compass className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-700" />
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search a place or country"
-                  className="w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] py-3 pl-11 pr-4 text-sm outline-none transition focus:border-[#C5A46D] focus:ring-4 focus:ring-[#C5A46D]/15"
+                  className="w-full rounded-xl border border-border bg-white py-3 pl-11 pr-4 text-sm outline-none transition focus:border-[#C5A46D] focus:ring-4 focus:ring-[#C5A46D]/15"
                 />
               </label>
               <div className="flex gap-2 overflow-x-auto pb-1">
@@ -1085,7 +1795,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                     className={`whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold transition ${
                       category === filter
                         ? "bg-[#142B3B] text-white"
-                        : "border border-[#E8E2D6] bg-white text-slate-600 hover:border-[#C5A46D] hover:text-[#142B3B]"
+                        : "border border-border bg-white text-slate-600 hover:border-[#C5A46D] hover:text-[#142B3B]"
                     }`}
                   >
                     {filter}
@@ -1094,7 +1804,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
               </div>
             </div>
             {filteredDestinations.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#D8CEBC] bg-white p-10 text-center text-sm text-slate-500">
+              <div className="rounded-2xl border border-dashed border-border bg-white p-10 text-center text-sm text-slate-700">
                 No destinations match that search. Try another place or category.
               </div>
             ) : (
@@ -1124,7 +1834,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   <h1 className="font-display text-3xl font-semibold sm:text-4xl">
                     Packages & Destinations
                   </h1>
-                  <p className="mt-2 max-w-xl text-sm leading-6 text-white/70">
+                  <p className="mt-2 max-w-xl text-sm leading-6 text-white">
                     Review available destinations and the curated packages associated with each.
                   </p>
                 </div>
@@ -1133,6 +1843,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                 </p>
               </div>
             </div>
+            <AdminStaysEditor onSaved={notify} />
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <label className="sr-only" htmlFor="package-search">
                 Search destinations and packages
@@ -1142,7 +1853,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search the destination catalog"
-                className="w-full rounded-xl border border-[#E8E2D6] bg-white px-4 py-3 text-sm outline-none focus:border-[#C5A46D] sm:max-w-sm"
+                className="w-full rounded-xl border border-border bg-white px-4 py-3 text-sm outline-none focus:border-[#C5A46D] sm:max-w-sm"
               />
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {CATEGORY_FILTERS.map((filter) => (
@@ -1153,7 +1864,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                     className={`whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold ${
                       category === filter
                         ? "bg-[#C5A46D] text-[#142B3B]"
-                        : "border border-[#E8E2D6] bg-white text-slate-600"
+                        : "border border-border bg-white text-slate-600"
                     }`}
                   >
                     {filter}
@@ -1165,26 +1876,24 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
               {filteredDestinations.map((destination) => (
                 <article
                   key={destination.id}
-                  className="grid overflow-hidden rounded-2xl border border-[#E8E2D6] bg-white shadow-sm md:grid-cols-[260px_1fr]"
+                  className="grid overflow-hidden rounded-2xl border border-border bg-white shadow-sm md:grid-cols-[260px_1fr]"
                 >
                   <div className="relative min-h-52 bg-[#E8E2D6] md:min-h-0">
-                    <img
-                      src={destination.image}
-                      alt={destination.name}
-                      loading="lazy"
-                      onError={handleDestinationImageError}
+                    <DestinationPhoto
+                      destination={destination}
+                      loading="eager"
                       className="absolute inset-0 h-full w-full object-cover"
                     />
                   </div>
                   <div className="flex flex-col justify-between gap-5 p-5 sm:p-6 md:flex-row md:items-center">
                     <div className="max-w-xl">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#9A8054]">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-700">
                           {destination.country}
                         </span>
-                        <span className="text-slate-300">·</span>
-                        <span className="text-xs text-slate-500">{destination.category}</span>
-                        <span className="flex items-center gap-1 text-xs text-slate-500">
+                        <span className="text-slate-700">·</span>
+                        <span className="text-xs text-slate-700">{destination.category}</span>
+                        <span className="flex items-center gap-1 text-xs text-slate-700">
                           <Star className="h-3 w-3 fill-[#C5A46D] text-[#C5A46D]" />{" "}
                           {destination.rating.toFixed(1)}
                         </span>
@@ -1192,18 +1901,18 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                       <h2 className="mt-2 font-display text-2xl font-semibold text-[#142B3B]">
                         {destination.country} Signature Experience
                       </h2>
-                      <p className="mt-2 text-sm leading-6 text-slate-500">{destination.desc}</p>
+                      <p className="mt-2 text-sm leading-6 text-slate-700">{destination.desc}</p>
                     </div>
-                    <div className="flex shrink-0 items-center justify-between gap-5 border-t border-[#EEE9DF] pt-4 md:block md:border-0 md:pt-0 md:text-right">
+                    <div className="flex shrink-0 items-center justify-between gap-5 border-t border-border pt-4 md:block md:border-0 md:pt-0 md:text-right">
                       <div>
-                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-700">
                           Starting from
                         </p>
                         <p className="mt-1 font-display text-xl font-semibold text-[#142B3B]">
                           {destination.price}
                         </p>
                       </div>
-                      <p className="mt-2 text-xs font-semibold text-[#80683F]">
+                      <p className="mt-2 text-xs font-semibold text-slate-700">
                         {destination.days}-day curated package
                       </p>
                     </div>
@@ -1216,26 +1925,28 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
 
         {activeTab === "bookings" && (
           <section className="space-y-6">
+            <UpcomingTripsAlertBanner alerts={upcomingTripsAlerts} money={money} />
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
                 Public website reservations
               </p>
               <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
                 Customer Bookings
               </h1>
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-slate-700">
                 Review booking details, contact travelers, and track follow-up status.
               </p>
             </div>
-            <label className="block max-w-sm">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <div className="flex flex-wrap items-end gap-3">
+            <label className="block w-full max-w-sm">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
                 Payment status
               </span>
               <select
                 aria-label="Payment status filter"
                 value={paymentFilter}
                 onChange={(event) => setPaymentFilter(event.target.value as "all" | PaymentStatus)}
-                className="mt-1.5 w-full rounded-xl border border-[#E8E2D6] bg-white px-3 py-2.5 text-sm text-[#142B3B]"
+                className="mt-1.5 w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm text-[#142B3B]"
               >
                 <option value="all">All</option>
                 <option value="advance_pending">Advance pending</option>
@@ -1244,25 +1955,84 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                 <option value="fully_paid">Fully paid</option>
               </select>
             </label>
-            {allBookings.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#D8CEBC] bg-white p-10 text-center">
+            <button
+              type="button"
+              onClick={exportBookingsCsv}
+              disabled={allBookings.length === 0}
+              className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-[#142B3B] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Export CSV
+            </button>
+            </div>
+            {remoteBookingError && (
+              <p role="alert" className="rounded-xl border border-destructive bg-destructive/10 p-3 text-sm font-medium text-destructive">
+                Supabase bookings could not be loaded: {remoteBookingError}
+              </p>
+            )}
+            {activeBookings.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-white p-10 text-center">
                 <CalendarDays className="mx-auto h-8 w-8 text-[#C5A46D]" />
-                <p className="mt-3 font-semibold text-[#142B3B]">No bookings yet</p>
-                <p className="mt-1 text-sm text-slate-500">
-                  Customer booking requests from the public website will appear here.
+                <p className="mt-3 font-semibold text-[#142B3B]">
+                  {completedBookings.length > 0 ? "All active bookings are completed" : "No bookings yet"}
                 </p>
+                <p className="mt-1 text-sm text-slate-700">
+                  {completedBookings.length > 0
+                    ? "Completed tours have moved to the Customer Details archive."
+                    : "Customer booking requests from the public website will appear here."}
+                </p>
+                {completedBookings.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("customer-details")}
+                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#142B3B] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#24465A]"
+                  >
+                    View Customer Details <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-4">
                 {visibleBookings.length === 0 ? (
-                  <p className="rounded-2xl bg-white p-5 text-sm text-slate-500">
+                  <p className="rounded-2xl bg-white p-5 text-sm text-slate-700">
                     No bookings match this payment status.
                   </p>
                 ) : (
                   visibleBookings.map((booking) => {
                     const paymentStatus = getPaymentStatus(booking);
                     const adminStatus = getAdminStatus(booking.id);
-                    const canConfirm = canSetConfirmed(adminStatus, paymentStatus);
+                    const canConfirm = canSetConfirmed(
+                      adminStatus,
+                      paymentStatus,
+                      booking.quote?.status,
+                    );
+                    const mealPreference = mealPreferenceFor(booking);
+                    const mealValidation = validateMealPreference(mealPreference, booking.guests);
+                    let mealPreview: ReturnType<typeof getMealPreferenceEstimate> | null = null;
+                    let mealPreviewError = "";
+                    if (!mealValidation.length) {
+                      try {
+                        mealPreview = getMealPreferenceEstimate(
+                          booking as CustomerBookingRecord,
+                          mealPreference,
+                        );
+                      } catch (caught) {
+                        mealPreviewError =
+                          caught instanceof Error ? caught.message : "Could not estimate meal changes.";
+                      }
+                    }
+                    const currentQuote = booking.quote;
+                    const quoteWhatsAppMessage =
+                      currentQuote && currentQuote.status !== "none"
+                        ? buildWhatsAppQuoteMessage(
+                            booking as CustomerBookingRecord,
+                            currentQuote,
+                            settings.upiId,
+                            money,
+                          )
+                        : "";
+                    const quoteWhatsAppHref = quoteWhatsAppMessage
+                      ? buildWhatsAppLink(booking.phone, quoteWhatsAppMessage)
+                      : null;
                     const daysBeforeTravel = /^\d{4}-\d{2}-\d{2}$/.test(booking.date)
                       ? getDaysBeforeTravel(booking.date)
                       : -1;
@@ -1278,31 +2048,42 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                         ? buildWhatsAppLink(booking.phone, reminderMessage)
                         : null;
                     const cancellation = booking.cancellationRequest;
+                    const upcomingDaysRemaining = getUpcomingDaysRemaining(booking.date);
                     return (
                       <article
                         key={booking.id}
-                        className="rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-6"
+                        className={`rounded-2xl bg-white p-5 sm:p-6 ${
+                          upcomingDaysRemaining !== null
+                            ? "border-2 border-[#C5A46D] shadow-md ring-2 ring-[#C5A46D]/20"
+                            : "border border-border shadow-sm"
+                        }`}
                       >
                         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-xs font-semibold text-slate-400">
+                              <span className="font-mono text-xs font-semibold text-slate-700">
                                 {booking.id}
                               </span>
-                              <span className="rounded-full bg-[#F5F2EA] px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-[#80683F]">
+                              <span className="rounded-full bg-[#F5F2EA] px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-700">
                                 {getAdminStatus(booking.id)}
                               </span>
+                              {upcomingDaysRemaining !== null && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-950">
+                                  <CalendarClock className="h-3 w-3" />
+                                  {formatUpcomingCardBadge(upcomingDaysRemaining)}
+                                </span>
+                              )}
                             </div>
                             <h2 className="mt-2 font-display text-xl font-semibold text-[#142B3B]">
                               {booking.destination}
                             </h2>
-                            <p className="mt-1 text-sm text-slate-500">{booking.packageTitle}</p>
+                            <p className="mt-1 text-sm text-slate-700">{booking.packageTitle}</p>
                           </div>
                           <div className="flex flex-wrap gap-2">
                             {booking.phone && (
                               <a
                                 href={`tel:${booking.phone.replace(/[^\d+]/g, "")}`}
-                                className="inline-flex items-center gap-2 rounded-xl border border-[#E8E2D6] px-3.5 py-2.5 text-xs font-semibold text-[#142B3B] transition hover:border-[#C5A46D]"
+                                className="inline-flex items-center gap-2 rounded-xl border border-border px-3.5 py-2.5 text-xs font-semibold text-[#142B3B] transition hover:border-[#C5A46D]"
                               >
                                 <Phone className="h-3.5 w-3.5" /> Call
                               </a>
@@ -1312,7 +2093,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                 href={contactHref}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-[#267044] transition hover:bg-[#D9EDDE]"
+                                className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-emerald-900 transition hover:bg-[#D9EDDE]"
                               >
                                 WhatsApp
                               </a>
@@ -1323,7 +2104,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                   href={paymentHref}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-[#267044] hover:bg-[#D9EDDE]"
+                                  className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-emerald-900 hover:bg-[#D9EDDE]"
                                 >
                                   Send WhatsApp payment request
                                 </a>
@@ -1331,7 +2112,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                 <button
                                   type="button"
                                   disabled
-                                  className="cursor-not-allowed rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-400"
+                                  className="cursor-not-allowed rounded-xl bg-muted px-3.5 py-2.5 text-xs font-semibold text-slate-700"
                                 >
                                   Send WhatsApp payment request
                                 </button>
@@ -1342,7 +2123,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                   href={confirmationHref}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-[#267044] hover:bg-[#D9EDDE]"
+                                  className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-emerald-900 hover:bg-[#D9EDDE]"
                                 >
                                   Send WhatsApp confirmation
                                 </a>
@@ -1350,7 +2131,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                 <button
                                   type="button"
                                   disabled
-                                  className="cursor-not-allowed rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-400"
+                                  className="cursor-not-allowed rounded-xl bg-muted px-3.5 py-2.5 text-xs font-semibold text-slate-700"
                                 >
                                   Send WhatsApp confirmation
                                 </button>
@@ -1360,7 +2141,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                 href={reminderHref}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-[#267044] hover:bg-[#D9EDDE]"
+                                className="rounded-xl bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-emerald-900 hover:bg-[#D9EDDE]"
                               >
                                 Send WhatsApp reminder
                               </a>
@@ -1368,16 +2149,220 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                               <button
                                 type="button"
                                 disabled
-                                className="cursor-not-allowed rounded-xl bg-slate-100 px-3.5 py-2.5 text-xs font-semibold text-slate-400"
+                                className="cursor-not-allowed rounded-xl bg-muted px-3.5 py-2.5 text-xs font-semibold text-slate-700"
                               >
                                 Send WhatsApp reminder
                               </button>
                             )}
                           </div>
                         </div>
-                        <div className="mt-5 grid gap-x-6 gap-y-4 border-t border-[#EEE9DF] pt-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                        <section className="mt-5 rounded-xl border border-border bg-white p-4">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <h3 className="font-semibold text-[#142B3B]">Meal preference</h3>
+                              <p className="mt-1 text-xs text-slate-700">
+                                Editable after the customer is contacted. The preview uses the rates saved with this booking.
+                              </p>
+                            </div>
+                            <span className="rounded-full bg-[#F5F2EA] px-3 py-1 text-[10px] font-bold uppercase text-slate-700">
+                              Quote: {booking.quote?.status ?? "none"}
+                              {booking.quote?.version ? ` · v${booking.quote.version}` : ""}
+                            </span>
+                          </div>
+                          <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-3">
+                            <label className="block min-w-0 text-xs font-semibold text-slate-600">
+                              Vegetarian travellers
+                              <input
+                                type="number"
+                                min={0}
+                                max={booking.guests}
+                                step={1}
+                                disabled={adminStatus !== "Contacted" && adminStatus !== "Confirmed"}
+                                value={mealPreference.vegTravellers}
+                                onChange={(event) =>
+                                  setMealDrafts((current) => ({
+                                    ...current,
+                                    [booking.id]: {
+                                      ...mealPreference,
+                                      vegTravellers: Number(event.target.value),
+                                      nonVegTravellers:
+                                        booking.guests - Number(event.target.value),
+                                      setBy: "admin",
+                                    },
+                                  }))
+                                }
+                                className="mt-1.5 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2.5 text-sm disabled:bg-muted"
+                              />
+                            </label>
+                            <label className="block min-w-0 text-xs font-semibold text-slate-600">
+                              Non-vegetarian travellers
+                              <input
+                                type="number"
+                                min={0}
+                                max={booking.guests}
+                                step={1}
+                                disabled={adminStatus !== "Contacted" && adminStatus !== "Confirmed"}
+                                value={mealPreference.nonVegTravellers}
+                                onChange={(event) =>
+                                  setMealDrafts((current) => ({
+                                    ...current,
+                                    [booking.id]: {
+                                      ...mealPreference,
+                                      nonVegTravellers: Number(event.target.value),
+                                      vegTravellers: booking.guests - Number(event.target.value),
+                                      setBy: "admin",
+                                    },
+                                  }))
+                                }
+                                className="mt-1.5 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2.5 text-sm disabled:bg-muted"
+                              />
+                            </label>
+                            <label className="block min-w-0 text-xs font-semibold text-slate-600 sm:col-span-1">
+                              Food notes
+                              <input
+                                value={mealPreference.notes ?? ""}
+                                disabled={adminStatus !== "Contacted" && adminStatus !== "Confirmed"}
+                                onChange={(event) =>
+                                  setMealDrafts((current) => ({
+                                    ...current,
+                                    [booking.id]: {
+                                      ...mealPreference,
+                                      notes: event.target.value,
+                                      setBy: "admin",
+                                    },
+                                  }))
+                                }
+                                placeholder="Jain, no beef, allergies..."
+                                className="mt-1.5 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2.5 text-sm disabled:bg-muted"
+                              />
+                            </label>
+                          </div>
+                          {mealValidation.length > 0 && (
+                            <p role="alert" className="mt-2 text-xs font-medium text-rose-900">
+                              {mealValidation.join(" ")}
+                            </p>
+                          )}
+                          {(mealErrors[booking.id] || mealPreviewError) && (
+                            <p role="alert" className="mt-2 text-xs font-medium text-rose-900">
+                              {mealErrors[booking.id] || mealPreviewError}
+                            </p>
+                          )}
+                          {mealPreview && (
+                            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 rounded-lg bg-white p-3 text-xs">
+                              <span>Original: <strong>{money(currentQuote?.totalAmount ?? booking.totalAmount ?? 0)}</strong></span>
+                              <span>New estimate: <strong>{money(mealPreview.totalAmount)}</strong></span>
+                              {mealPreview.totalAmount <= (currentQuote?.totalAmount ?? booking.totalAmount ?? 0) ? (
+                                <span className="font-semibold text-emerald-900">
+                                  Saving: {money((currentQuote?.totalAmount ?? booking.totalAmount ?? 0) - mealPreview.totalAmount)}
+                                </span>
+                              ) : (
+                                <span className="font-semibold text-rose-900">
+                                  Increase: {money(mealPreview.totalAmount - (currentQuote?.totalAmount ?? booking.totalAmount ?? 0))}
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={adminStatus !== "Contacted" && adminStatus !== "Confirmed"}
+                              onClick={() => saveMealPreference(booking)}
+                              className="rounded-lg border border-border px-3.5 py-2.5 text-xs font-semibold text-[#142B3B] disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Save meal preference
+                            </button>
+                            <button
+                              type="button"
+                              disabled={
+                                (adminStatus !== "Contacted" && adminStatus !== "Confirmed") ||
+                                mealValidation.length > 0
+                              }
+                              onClick={() => sendQuote(booking)}
+                              className="rounded-lg bg-[#142B3B] px-3.5 py-2.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Send quote
+                            </button>
+                            {quoteWhatsAppHref ? (
+                              <a
+                                href={quoteWhatsAppHref}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded-lg bg-[#EAF5EC] px-3.5 py-2.5 text-xs font-semibold text-emerald-900"
+                              >
+                                Send quote on WhatsApp
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                className="rounded-lg bg-muted px-3.5 py-2.5 text-xs font-semibold text-slate-700"
+                              >
+                                Send quote on WhatsApp
+                              </button>
+                            )}
+                          </div>
+                        </section>
+                        <div className="mt-5 grid gap-x-6 gap-y-4 border-t border-border pt-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                              Quote / meal split
+                            </p>
+                            <p className="mt-1 break-words font-medium text-[#142B3B]">
+                              {booking.quote?.status ?? "none"} ·{" "}
+                              {booking.mealPreference?.vegTravellers ?? 0} veg /{" "}
+                              {booking.mealPreference?.nonVegTravellers ?? booking.guests} non-veg
+                            </p>
+                          </div>
+                          {booking.nights !== undefined && (
+                            <div>
+                              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                                Stay and nearby places
+                              </p>
+                              <p className="mt-1 break-words font-medium text-[#142B3B]">
+                                {booking.stayName ?? "Stay not recorded"} · {booking.nights} nights /{" "}
+                                {booking.tripDays ?? booking.nights + 1} days · {booking.rooms ?? 0} room(s)
+                              </p>
+                              <p className="mt-1 break-words text-xs text-slate-700">
+                                {(booking.selectedNearby ?? [])
+                                  .map(
+                                    (id) =>
+                                      getNearbyPlaces(destinations.find((item) => item.name === booking.destination)?.id ?? "")
+                                        .find((place) => place.id === id)?.name ?? id,
+                                  )
+                                  .join(", ") || "No nearby places selected"}
+                              </p>
+                            </div>
+                          )}
+                          {booking.transportMode && (
+                            <div>
+                              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                                Transport
+                              </p>
+                              <p className="mt-1 font-medium capitalize text-[#142B3B]">
+                                {booking.transportMode}
+                              </p>
+                            </div>
+                          )}
+                          {booking.estimatedBreakdown && (
+                            <div className="sm:col-span-2 xl:col-span-3">
+                              <div className="flex items-center gap-2">
+                                <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                                  Estimate
+                                </span>
+                                <span className="text-xs text-slate-700">Saved at booking; rates do not recalculate</span>
+                              </div>
+                              <p className="mt-2 text-xs leading-5 text-slate-600">
+                                Travel {money(booking.estimatedBreakdown.travel / 83)} · Stay{" "}
+                                {money(booking.estimatedBreakdown.stay / 83)} · Meals{" "}
+                                {money(booking.estimatedBreakdown.meals / 83)} · Sightseeing{" "}
+                                {money(booking.estimatedBreakdown.sightseeing / 83)} · Local transport{" "}
+                                {money(booking.estimatedBreakdown.localTransport / 83)} · Total{" "}
+                                {money(booking.estimatedBreakdown.total / 83)}
+                              </p>
+                            </div>
+                          )}
+                          <div>
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Customer name
                             </p>
                             <p className="mt-1 font-medium text-[#142B3B]">
@@ -1385,7 +2370,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Email
                             </p>
                             <p className="mt-1 break-all font-medium text-[#142B3B]">
@@ -1393,15 +2378,30 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Phone number
                             </p>
                             <p className="mt-1 font-medium text-[#142B3B]">
-                              {booking.phone || "Not provided"}
+                              {booking.phone ? formatForDisplay(booking.phone) : "Not provided"}
+                              {booking.phone && (
+                                <span
+                                  className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    booking.phoneVerified
+                                      ? "bg-emerald-50 text-emerald-900"
+                                      : "bg-muted text-slate-700"
+                                  }`}
+                                >
+                                  {booking.phoneVerified
+                                    ? booking.otpMode === "sms"
+                                      ? "Verified"
+                                      : "Verified (demo)"
+                                    : "Not verified"}
+                                </span>
+                              )}
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Booked place / package
                             </p>
                             <p className="mt-1 font-medium text-[#142B3B]">
@@ -1409,25 +2409,25 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Travel date
                             </p>
                             <p className="mt-1 flex items-center gap-2 font-medium text-[#142B3B]">
-                              <CalendarDays className="h-4 w-4 text-[#9A8054]" />
+                              <CalendarDays className="h-4 w-4 text-slate-700" />
                               {formatBookingDate(booking.date)}
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Guests
                             </p>
                             <p className="mt-1 flex items-center gap-2 font-medium text-[#142B3B]">
-                              <Users className="h-4 w-4 text-[#9A8054]" />
+                              <Users className="h-4 w-4 text-slate-700" />
                               {booking.guests}
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Booked date &amp; time
                             </p>
                             <p className="mt-1 font-medium text-[#142B3B]">
@@ -1435,7 +2435,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Total cost
                             </p>
                             <p className="mt-1 font-semibold text-[#142B3B]">
@@ -1443,7 +2443,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Payment status
                             </p>
                             <p className="mt-1 break-words font-semibold text-[#142B3B]">
@@ -1451,7 +2451,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Advance amount
                             </p>
                             <p className="mt-1 font-semibold text-[#142B3B]">
@@ -1459,7 +2459,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Balance amount
                             </p>
                             <p className="mt-1 font-semibold text-[#142B3B]">
@@ -1467,7 +2467,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               UTR / reference number
                             </p>
                             <p className="mt-1 break-all font-medium text-[#142B3B]">
@@ -1475,10 +2475,10 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </p>
                           </div>
                         </div>
-                        <div className="mt-5 space-y-4 border-t border-[#EEE9DF] pt-4">
+                        <div className="mt-5 space-y-4 border-t border-border pt-4">
                           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                             <label className="block min-w-0 flex-1 sm:max-w-sm">
-                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                                 Admin-recorded UTR (optional)
                               </span>
                               <input
@@ -1491,7 +2491,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                   }))
                                 }
                                 placeholder="Enter reference if customer shared one"
-                                className="mt-2 w-full min-w-0 rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-2.5 text-sm text-[#142B3B]"
+                                className="mt-2 w-full min-w-0 rounded-xl border border-border bg-white px-3 py-2.5 text-sm text-[#142B3B]"
                               />
                             </label>
                             <div className="flex flex-wrap gap-2">
@@ -1510,7 +2510,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                 type="button"
                                 disabled={paymentStatus !== "advance_received"}
                                 onClick={() => markBalanceReceived(booking)}
-                                className="rounded-xl border border-[#E8E2D6] px-3.5 py-2.5 text-xs font-semibold text-[#142B3B] disabled:cursor-not-allowed disabled:text-slate-400"
+                                className="rounded-xl border border-border px-3.5 py-2.5 text-xs font-semibold text-[#142B3B] disabled:cursor-not-allowed disabled:text-slate-700"
                               >
                                 Mark balance received
                               </button>
@@ -1584,9 +2584,9 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                             </div>
                           )}
                         </div>
-                        <div className="mt-5 grid gap-4 border-t border-[#EEE9DF] pt-4 sm:grid-cols-[minmax(180px,0.4fr)_minmax(0,1fr)]">
+                        <div className="mt-5 grid gap-4 border-t border-border pt-4 sm:grid-cols-[minmax(180px,0.4fr)_minmax(0,1fr)]">
                           <label className="block">
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Admin status
                             </span>
                             <select
@@ -1596,11 +2596,13 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                 !canConfirm ? `confirm-lock-${booking.id}` : undefined
                               }
                               onChange={(event) =>
-                                updateBookingFollowUp(booking.id, {
-                                  status: event.target.value as AdminFollowUpStatus,
-                                })
+                                event.target.value === "Cancelled"
+                                  ? updateBookingFollowUp(booking.id, { status: "Cancelled" })
+                                  : updateBookingFollowUp(booking.id, {
+                                      status: event.target.value as AdminFollowUpStatus,
+                                    })
                               }
-                              className="mt-2 w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-2.5 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D]"
+                              className="mt-2 w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D]"
                             >
                               {ADMIN_FOLLOW_UP_STATUSES.map((status) => (
                                 <option
@@ -1608,21 +2610,58 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                   value={status}
                                   disabled={status === "Confirmed" && !canConfirm}
                                 >
-                                  {status}
+                                  {status === "Cancelled" ? "Cancel booking (permanently delete)" : status}
                                 </option>
                               ))}
                             </select>
+                            {pendingBookingDeletion === booking.id && (
+                              <div className="mt-3 rounded-xl border border-red-300 bg-red-50 p-3" role="alertdialog" aria-label="Confirm permanent booking deletion">
+                                <p className="text-xs font-semibold leading-relaxed text-red-900">
+                                  Permanently delete this booking from Supabase? This cannot be undone and also removes related payment and cancellation records.
+                                </p>
+                                <div className="mt-3 flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={deletingBookingId === booking.id}
+                                    onClick={async () => {
+                                      setDeletingBookingId(booking.id);
+                                      const deleted = await deleteBookingRecord(booking);
+                                      if (deleted) setPendingBookingDeletion(null);
+                                      setDeletingBookingId(null);
+                                    }}
+                                    className="rounded-lg bg-red-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-red-800 disabled:cursor-wait disabled:opacity-60"
+                                  >
+                                    {deletingBookingId === booking.id ? (
+                                      <span className="inline-flex items-center gap-2">
+                                        <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                                        Deleting...
+                                      </span>
+                                    ) : "Confirm & Delete Booking"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={deletingBookingId === booking.id}
+                                    onClick={() => setPendingBookingDeletion(null)}
+                                    className="rounded-lg border border-red-300 bg-white px-3 py-2 text-xs font-semibold text-red-900 hover:bg-red-100 disabled:opacity-60"
+                                  >
+                                    Keep booking
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                             {!canConfirm && (
                               <p
                                 id={`confirm-lock-${booking.id}`}
-                                className="mt-1 text-xs text-rose-700"
+                                className="mt-1 text-xs text-rose-900"
                               >
-                                Advance not received yet
+                                {booking.quote?.status !== "accepted"
+                                  ? "Quote not accepted yet"
+                                  : "Advance not received yet"}
                               </p>
                             )}
                           </label>
                           <label className="block">
-                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
                               Admin Follow-up Note
                             </span>
                             <input
@@ -1633,7 +2672,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                                 updateBookingFollowUp(booking.id, { note: event.target.value })
                               }
                               placeholder="Record the latest customer follow-up"
-                              className="mt-2 w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-2.5 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D]"
+                              className="mt-2 w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D]"
                             />
                           </label>
                         </div>
@@ -1646,28 +2685,261 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
           </section>
         )}
 
+        {activeTab === "customer-details" && (
+          <section className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
+                  Completed tours &amp; customer archive
+                </p>
+                <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
+                  Customer Details
+                </h1>
+                <p className="mt-2 text-sm text-slate-700">
+                  Permanent record of completed tours, full customer profiles, travel dates, and settled payments.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-3 text-right">
+                <div className="rounded-2xl border border-border bg-white px-4 py-2.5 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                    Completed tours
+                  </p>
+                  <p className="mt-0.5 font-display text-2xl font-semibold text-[#142B3B]">
+                    {completedBookings.length}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-border bg-white px-4 py-2.5 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                    Total collected
+                  </p>
+                  <p className="mt-0.5 font-display text-2xl font-semibold text-[#142B3B]">
+                    {money(
+                      completedBookings.reduce(
+                        (sum, booking) => sum + getBookingPaidAmount(booking),
+                        0,
+                      ),
+                    )}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-white p-4 shadow-sm">
+              <label className="relative block w-full max-w-lg">
+                <span className="sr-only">Search completed customers and tours</span>
+                <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-700" />
+                <input
+                  type="search"
+                  value={customerDetailsSearch}
+                  onChange={(event) => setCustomerDetailsSearch(event.target.value)}
+                  placeholder="Search by customer name, email, phone, destination, or booking ID"
+                  className="w-full rounded-xl border border-border bg-white py-2.5 pl-11 pr-4 text-sm text-[#142B3B] outline-none transition focus:border-[#C5A46D] focus:ring-4 focus:ring-[#C5A46D]/15"
+                />
+              </label>
+            </div>
+
+            {completedBookings.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-white p-10 text-center">
+                <FolderCheck className="mx-auto h-8 w-8 text-[#C5A46D]" />
+                <p className="mt-3 font-semibold text-[#142B3B]">No completed tours yet</p>
+                <p className="mt-1 text-sm text-slate-700">
+                  Trips move here automatically once their end date passes and both advance and balance payments are received, or when marked Completed.
+                </p>
+              </div>
+            ) : filteredCompletedBookings.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-white p-8 text-center">
+                <p className="font-semibold text-[#142B3B]">
+                  No completed customer records match your search.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCustomerDetailsSearch("")}
+                  className="mt-3 rounded-xl border border-border px-4 py-2 text-xs font-semibold text-[#142B3B] hover:bg-[#F5F2EA]"
+                >
+                  Clear search
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {filteredCompletedBookings.map((booking) => {
+                  const paymentStatus = getPaymentStatus(booking);
+                  const fullName = booking.fullName || booking.customerName || "Not provided";
+                  const endDate = getTripEndDate(booking.date, {
+                    nights: booking.nights,
+                    tripDays: booking.tripDays,
+                  });
+                  const paidAmount = getBookingPaidAmount(booking);
+                  const paidLabel =
+                    isBookingFullyPaid(booking) &&
+                    paidAmount === 0 &&
+                    (booking.totalCost || booking.price)
+                      ? booking.totalCost || booking.price
+                      : money(paidAmount);
+                  const completedEntry = [...(booking.statusHistory ?? [])]
+                    .reverse()
+                    .find((entry) => entry.status === "Completed");
+                  const note = adminFollowUps[booking.id]?.note;
+                  const travelDateRange =
+                    endDate && endDate !== booking.date
+                      ? `${formatBookingDate(booking.date)} – ${formatBookingDate(endDate)}`
+                      : formatBookingDate(booking.date);
+
+                  return (
+                    <article
+                      key={booking.id}
+                      className="rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-6"
+                    >
+                      <div className="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-semibold text-slate-700">
+                              {booking.id}
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-900">
+                              <CheckCircle className="h-3 w-3" /> Completed
+                            </span>
+                            <span className="rounded-full bg-[#F5F2EA] px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-700">
+                              {paymentStatus.replaceAll("_", " ")}
+                            </span>
+                          </div>
+                          <h2 className="mt-2 font-display text-xl font-semibold text-[#142B3B]">
+                            {fullName}
+                          </h2>
+                          <p className="mt-0.5 text-sm font-medium text-slate-700">
+                            {booking.destination} · {booking.packageTitle}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {booking.phone && (
+                            <a
+                              href={`tel:${booking.phone.replace(/[^\d+]/g, "")}`}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3.5 py-2 text-xs font-semibold text-[#142B3B] transition hover:border-[#C5A46D]"
+                            >
+                              <Phone className="h-3.5 w-3.5" /> Call
+                            </a>
+                          )}
+                          {booking.email && (
+                            <a
+                              href={`mailto:${booking.email}`}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3.5 py-2 text-xs font-semibold text-[#142B3B] transition hover:border-[#C5A46D]"
+                            >
+                              <Mail className="h-3.5 w-3.5" /> Email
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-4 grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2 xl:grid-cols-3">
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                            Full name
+                          </p>
+                          <p className="mt-1 font-medium text-[#142B3B]">{fullName}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                            Email
+                          </p>
+                          <p className="mt-1 break-all font-medium text-[#142B3B]">
+                            {booking.email || "Not provided"}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                            Phone
+                          </p>
+                          <p className="mt-1 font-medium text-[#142B3B]">
+                            {booking.phone ? formatForDisplay(booking.phone) : "Not provided"}
+                            {booking.phone && booking.phoneVerified && (
+                              <span className="ml-2 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-900">
+                                {booking.otpMode === "sms" ? "Verified" : "Verified (demo)"}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                            Destination
+                          </p>
+                          <p className="mt-1 font-medium text-[#142B3B]">
+                            {booking.destination}
+                            {booking.stayName ? ` · ${booking.stayName}` : ""}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                            Travel dates
+                          </p>
+                          <p className="mt-1 flex items-center gap-2 font-medium text-[#142B3B]">
+                            <CalendarDays className="h-4 w-4 shrink-0 text-slate-700" />
+                            <span>
+                              {travelDateRange}
+                              {booking.guests ? ` · ${booking.guests} guest${booking.guests === 1 ? "" : "s"}` : ""}
+                            </span>
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                            Total paid amount
+                          </p>
+                          <p className="mt-1 font-semibold text-[#142B3B]">
+                            {paidLabel}
+                            {typeof booking.totalAmount === "number" &&
+                              booking.totalAmount > paidAmount && (
+                                <span className="ml-1.5 text-xs font-normal text-slate-700">
+                                  (of {money(booking.totalAmount)})
+                                </span>
+                              )}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                            Completion status
+                          </p>
+                          <p className="mt-1 font-medium text-emerald-900">
+                            Completed
+                            {completedEntry?.at ? ` · ${formatBookedAt(completedEntry.at)}` : ""}
+                          </p>
+                        </div>
+                        {note && (
+                          <div className="sm:col-span-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                              Admin note
+                            </p>
+                            <p className="mt-1 text-sm text-slate-700">{note}</p>
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
         {activeTab === "customers" && (
           <section className="space-y-6">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
                 Registered customer directory
               </p>
               <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">Customers</h1>
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-slate-700">
                 Customer records and booking contacts saved from the public website.
               </p>
             </div>
             {customerDirectory.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[#D8CEBC] bg-white p-10 text-center">
+              <div className="rounded-2xl border border-dashed border-border bg-white p-10 text-center">
                 <Users className="mx-auto h-8 w-8 text-[#C5A46D]" />
                 <p className="mt-3 font-semibold text-[#142B3B]">No registered customers yet</p>
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="mt-1 text-sm text-slate-700">
                   Customer details will appear here after a website booking.
                 </p>
               </div>
             ) : (
-              <div className="overflow-hidden rounded-2xl border border-[#E8E2D6] bg-white shadow-sm">
-                <div className="hidden grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] gap-4 border-b border-[#EEE9DF] bg-[#FBFAF7] px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-500 md:grid">
+              <div className="overflow-hidden rounded-2xl border border-border bg-white shadow-sm">
+                <div className="hidden grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto] gap-4 border-b border-border bg-white px-5 py-3 text-[10px] font-bold uppercase tracking-wider text-slate-700 md:grid">
                   <span>Customer</span>
                   <span>Contact</span>
                   <span>Registered</span>
@@ -1681,7 +2953,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                     >
                       <div>
                         <h2 className="font-semibold text-[#142B3B]">{customer.name}</h2>
-                        <p className="mt-1 text-xs text-slate-400">
+                        <p className="mt-1 text-xs text-slate-700">
                           {customer.email || "Email not provided"}
                         </p>
                       </div>
@@ -1689,16 +2961,29 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                         {customer.phone ? (
                           <a
                             href={`tel:${customer.phone.replace(/[^\d+]/g, "")}`}
-                            className="inline-flex items-center gap-1.5 hover:text-[#80683F]"
+                            className="inline-flex items-center gap-1.5 hover:text-slate-700"
                           >
                             <Phone className="h-3.5 w-3.5" />
-                            {customer.phone}
+                            {formatForDisplay(customer.phone)}
+                            <span
+                              className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                customer.phoneVerified
+                                  ? "bg-emerald-50 text-emerald-900"
+                                  : "bg-muted text-slate-700"
+                              }`}
+                            >
+                              {customer.phoneVerified
+                                ? customer.otpMode === "sms"
+                                  ? "Verified"
+                                  : "Verified (demo)"
+                                : "Not verified"}
+                            </span>
                           </a>
                         ) : (
                           <span>Phone not provided</span>
                         )}
                       </div>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-slate-700">
                         {customer.signedUpAt ? formatBookedAt(customer.signedUpAt) : "Not recorded"}
                       </p>
                       <p className="text-sm font-semibold text-[#142B3B]">
@@ -1715,13 +3000,13 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
         {activeTab === "wishlist" && (
           <section className="space-y-6" aria-live="polite">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
                 Live public wishlist ranking
               </p>
               <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
                 Wishlist Analytics
               </h1>
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-slate-700">
                 Top 10 destinations by current likes. Ties are ordered by which destination reached
                 its current count first.
               </p>
@@ -1733,11 +3018,11 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                 return (
                   <article
                     key={entry.id}
-                    className="grid gap-4 rounded-2xl border border-[#E8E2D6] bg-white p-4 shadow-sm sm:grid-cols-[4rem_7rem_minmax(0,1fr)_auto] sm:items-center"
+                    className="grid gap-4 rounded-2xl border border-border bg-white p-4 shadow-sm sm:grid-cols-[4rem_7rem_minmax(0,1fr)_auto] sm:items-center"
                   >
                     <div
                       aria-label={`Rank ${rank}`}
-                      className={`flex h-12 w-12 items-center justify-center rounded-2xl font-display text-lg font-bold ${rank === 1 ? "bg-[#C5A46D] text-[#142B3B]" : "bg-[#F5F2EA] text-[#9A8054]"}`}
+                      className={`flex h-12 w-12 items-center justify-center rounded-2xl font-display text-lg font-bold ${rank === 1 ? "bg-[#C5A46D] text-[#142B3B]" : "bg-[#F5F2EA] text-slate-700"}`}
                     >
                       #{rank}
                     </div>
@@ -1751,7 +3036,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                           className="h-full w-full object-cover"
                         />
                       ) : (
-                        <div className="flex h-full items-center justify-center text-[#9A8054]">
+                        <div className="flex h-full items-center justify-center text-slate-700">
                           <MapPin className="h-7 w-7" />
                         </div>
                       )}
@@ -1760,7 +3045,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                       <h2 className="truncate font-display text-xl font-semibold text-[#142B3B]">
                         {entry.name}
                       </h2>
-                      <p className="mt-1 text-sm text-slate-500">
+                      <p className="mt-1 text-sm text-slate-700">
                         {entry.country} · {entry.category}
                       </p>
                       <div
@@ -1781,7 +3066,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                       <p className="font-display text-3xl font-semibold text-[#142B3B]">
                         {entry.totalLikes.toLocaleString()}
                       </p>
-                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-slate-700">
                         {entry.totalLikes === 1 ? "like" : "likes"}
                       </p>
                     </div>
@@ -1795,13 +3080,13 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
         {activeTab === "reviews" && (
           <section className="space-y-6">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
                 Memories worth keeping
               </p>
               <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
                 Travel journal
               </h1>
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-slate-700">
                 Share a thoughtful note about a place you have visited.
               </p>
             </div>
@@ -1814,7 +3099,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   setRevText("");
                   notify("Your review has been saved.");
                 }}
-                className="h-fit rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-6"
+                className="h-fit rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-6"
               >
                 <h2 className="font-display text-xl font-semibold text-[#142B3B]">
                   Share your experience
@@ -1829,7 +3114,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   id="review-destination"
                   value={revDest}
                   onChange={(event) => setRevDest(event.target.value)}
-                  className="mt-2 w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
+                  className="mt-2 w-full rounded-xl border border-border bg-white px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
                 >
                   {LUXURY_DESTINATIONS.slice(0, 30).map((destination) => (
                     <option key={destination.id} value={destination.name}>
@@ -1847,7 +3132,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                       onClick={() => setRevRating(rating)}
                     >
                       <Star
-                        className={`h-6 w-6 ${rating <= revRating ? "fill-[#C5A46D] text-[#C5A46D]" : "text-slate-300"}`}
+                        className={`h-6 w-6 ${rating <= revRating ? "fill-[#C5A46D] text-[#C5A46D]" : "text-slate-700"}`}
                       />
                     </button>
                   ))}
@@ -1864,7 +3149,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   placeholder="What made this journey memorable?"
                   value={revText}
                   onChange={(event) => setRevText(event.target.value)}
-                  className="mt-2 w-full resize-y rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
+                  className="mt-2 w-full resize-y rounded-xl border border-border bg-white px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
                 />
                 <button
                   type="submit"
@@ -1876,21 +3161,21 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
 
               <div className="space-y-4">
                 {reviews.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-[#D8CEBC] bg-white p-8 text-center text-sm text-slate-500">
+                  <div className="rounded-2xl border border-dashed border-border bg-white p-8 text-center text-sm text-slate-700">
                     Your travel notes will appear here.
                   </div>
                 ) : (
                   reviews.map((review) => (
                     <article
                       key={review.id}
-                      className="rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-6"
+                      className="rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-6"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <h2 className="font-display text-xl font-semibold text-[#142B3B]">
                             {review.destination}
                           </h2>
-                          <p className="mt-1 text-xs text-slate-400">{review.date}</p>
+                          <p className="mt-1 text-xs text-slate-700">{review.date}</p>
                         </div>
                         <div
                           className="flex shrink-0 gap-0.5"
@@ -1910,16 +3195,18 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
           </section>
         )}
 
+        {activeTab === "feedback" && <AdminCustomerFeedback />}
+
         {activeTab === "profile" && (
           <section className="space-y-6">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
                 Account management
               </p>
               <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
                 Admin Profile
               </h1>
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-slate-700">
                 Manage the administrator details for the Wanderworldz operations portal.
               </p>
             </div>
@@ -1937,24 +3224,24 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                       <h2 className="mt-1 truncate font-display text-xl font-semibold">
                         {userProfile.name}
                       </h2>
-                      <p className="mt-1 truncate text-sm text-white/65">{userProfile.email}</p>
+                      <p className="mt-1 truncate text-sm text-white">{userProfile.email}</p>
                     </div>
                   </div>
-                  <div className="mt-6 flex items-center gap-2 border-t border-white/10 pt-4 text-xs text-white/70">
+                  <div className="mt-6 flex items-center gap-2 border-t border-white/10 pt-4 text-xs text-white">
                     <ShieldCheck className="h-4 w-4 text-[#E4C98F]" />
                     Administrator account information
                   </div>
                 </section>
-                <section className="rounded-2xl border border-[#E8E2D6] bg-white p-5">
+                <section className="rounded-2xl border border-border bg-white p-5">
                   <h2 className="font-semibold text-[#142B3B]">Contact details</h2>
                   <div className="mt-4 space-y-4 text-sm">
                     <p className="flex items-start gap-3 text-slate-600">
-                      <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#9A8054]" />
+                      <Mail className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
                       {userProfile.email}
                     </p>
                     <p className="flex items-start gap-3 text-slate-600">
-                      <Phone className="mt-0.5 h-4 w-4 shrink-0 text-[#9A8054]" />
-                      {userProfile.phone}
+                      <Phone className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
+                      {formatForDisplay(userProfile.phone)}
                     </p>
                   </div>
                 </section>
@@ -1962,14 +3249,14 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
               <form
                 noValidate
                 onSubmit={saveProfileChanges}
-                className="rounded-2xl border border-[#E8E2D6] bg-white p-5 shadow-sm sm:p-7"
+                className="rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-7"
               >
-                <div className="flex flex-col gap-4 border-b border-[#EEE9DF] pb-5 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <h2 className="font-display text-xl font-semibold text-[#142B3B]">
                       Personal information
                     </h2>
-                    <p className="mt-1 text-sm text-slate-500">
+                    <p className="mt-1 text-sm text-slate-700">
                       Keep your details accurate and up to date.
                     </p>
                   </div>
@@ -1977,7 +3264,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                     <button
                       type="button"
                       onClick={startProfileEditing}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#D8CEBC] px-4 py-2.5 text-sm font-semibold text-[#80683F] hover:bg-[#F5F2EA]"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-[#F5F2EA]"
                     >
                       <Pencil className="h-4 w-4" /> Edit profile
                     </button>
@@ -2000,13 +3287,6 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                         type: "email",
                         autoComplete: "email",
                       },
-                      {
-                        field: "phone",
-                        label: "Phone Number",
-                        id: "profile-phone",
-                        type: "tel",
-                        autoComplete: "tel",
-                      },
                     ] as const
                   ).map(({ field, label, id, type, autoComplete }) => (
                     <div key={field}>
@@ -2022,26 +3302,72 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                         disabled={!isProfileEditing}
                         aria-invalid={!!profileErrors[field]}
                         aria-describedby={profileErrors[field] ? `${id}-error` : undefined}
-                        className="mt-2 w-full rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-4 py-3 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D] focus:ring-4 focus:ring-[#C5A46D]/15 disabled:cursor-not-allowed disabled:text-slate-500"
+                        className="mt-2 w-full rounded-xl border border-border bg-white px-4 py-3 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D] focus:ring-4 focus:ring-[#C5A46D]/15 disabled:cursor-not-allowed disabled:text-slate-700"
                       />
                       {profileErrors[field] && (
                         <p
                           id={`${id}-error`}
                           role="alert"
-                          className="mt-1.5 text-xs font-medium text-rose-600"
+                          className="mt-1.5 text-xs font-medium text-rose-900"
                         >
                           {profileErrors[field]}
                         </p>
                       )}
                     </div>
                   ))}
+                  <div>
+                    <label htmlFor="profile-phone" className="text-sm font-semibold text-slate-700">
+                      Phone Number
+                    </label>
+                    <div className="mt-2">
+                      <PhoneInput
+                        id="profile-phone"
+                        value={
+                          readStoredPhone(profileDraft.phone, profileDraft.phoneCountryCode)
+                            .nationalNumber
+                        }
+                        countryCode={profileDraft.phoneCountryCode}
+                        disabled={!isProfileEditing}
+                        onChange={({ countryCode, nationalNumber }) => {
+                          setProfileDraft((current) => ({
+                            ...current,
+                            phone: nationalNumber,
+                            phoneCountryCode: countryCode,
+                          }));
+                          setProfileErrors((current) => ({ ...current, phone: undefined }));
+                        }}
+                      />
+                    </div>
+                    {profileErrors.phone && (
+                      <p
+                        id="profile-phone-error"
+                        role="alert"
+                        className="mt-1.5 text-xs font-medium text-rose-900"
+                      >
+                        {profileErrors.phone}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label htmlFor="profile-bio" className="text-sm font-semibold text-slate-700">
+                      About you
+                    </label>
+                    <textarea
+                      id="profile-bio"
+                      rows={4}
+                      value={isProfileEditing ? profileDraft.bio : userProfile.bio}
+                      onChange={(event) => updateProfileDraft("bio", event.target.value)}
+                      disabled={!isProfileEditing}
+                      className="mt-2 w-full resize-y rounded-xl border border-border bg-white px-4 py-3 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D] focus:ring-4 focus:ring-[#C5A46D]/15 disabled:cursor-not-allowed disabled:text-slate-700"
+                    />
+                  </div>
                 </div>
                 {isProfileEditing && (
-                  <div className="mt-6 flex flex-col-reverse gap-3 border-t border-[#EEE9DF] pt-5 sm:flex-row sm:justify-end">
+                  <div className="mt-6 flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:justify-end">
                     <button
                       type="button"
                       onClick={discardProfileChanges}
-                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#E8E2D6] px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-[#FBFAF7]"
+                      className="inline-flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-white"
                     >
                       <RotateCcw className="h-4 w-4" /> Discard changes
                     </button>
@@ -2070,13 +3396,13 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
             className="w-full max-w-lg space-y-5 rounded-3xl bg-white p-6 shadow-2xl sm:p-8"
           >
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A8054]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-700">
                 Reserve your escape
               </p>
               <h2 className="mt-1 font-display text-2xl font-semibold text-[#142B3B]">
                 {bookingModal.name}
               </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500">{bookingModal.desc}</p>
+              <p className="mt-2 text-sm leading-6 text-slate-700">{bookingModal.desc}</p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
@@ -2088,7 +3414,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   type="date"
                   value={tripDate}
                   onChange={(event) => setTripDate(event.target.value)}
-                  className="mt-2 w-full rounded-xl border border-[#E8E2D6] px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
+                  className="mt-2 w-full rounded-xl border border-border px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
                   required
                 />
               </div>
@@ -2103,16 +3429,16 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   max={10}
                   value={guests}
                   onChange={(event) => setGuests(Number(event.target.value))}
-                  className="mt-2 w-full rounded-xl border border-[#E8E2D6] px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
+                  className="mt-2 w-full rounded-xl border border-border px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
                   required
                 />
               </div>
             </div>
-            <div className="flex flex-col-reverse gap-3 border-t border-[#EEE9DF] pt-5 sm:flex-row sm:justify-end">
+            <div className="flex flex-col-reverse gap-3 border-t border-border pt-5 sm:flex-row sm:justify-end">
               <button
                 type="button"
                 onClick={() => setBookingModal(null)}
-                className="rounded-xl border border-[#E8E2D6] px-4 py-3 text-sm font-semibold text-slate-600"
+                className="rounded-xl border border-border px-4 py-3 text-sm font-semibold text-slate-600"
               >
                 Keep exploring
               </button>

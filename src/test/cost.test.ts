@@ -38,6 +38,7 @@ describe("travel cost", () => {
     expect(availableTransports("India", "India")).toEqual(["bus", "car", "train", "flight"]);
     expect(availableTransports("India", "Japan")).toEqual(["flight"]);
   });
+
   it("measures a realistic distance and has a location for every place", () => {
     const chennai = origins.find((o) => o.id === "chennai")!;
     const km = distanceKm(chennai.coordinates, journeyDetails["munnar"]!.coordinates);

@@ -2,7 +2,7 @@ import { ClientOnly, useNavigate } from "@tanstack/react-router";
 import { WanderProvider } from "../context/WanderContext";
 import { WanderWebApp } from "../pages/admin/WanderWebApp";
 import type { AdminTab } from "../lib/admin-tabs";
-import { logoutDemoUser } from "../lib/demo-auth";
+import { supabase } from "@/lib/supabase";
 
 export function AdminDashboardWorkspace({ activeTab }: { activeTab: AdminTab }) {
   const navigate = useNavigate();
@@ -16,7 +16,7 @@ export function AdminDashboardWorkspace({ activeTab }: { activeTab: AdminTab }) 
   };
 
   const handleLogout = () => {
-    logoutDemoUser();
+    void supabase?.auth.signOut();
     void navigate({ to: "/admin/login" });
   };
 

@@ -201,7 +201,7 @@ function Help() {
         <Info className="h-6 w-6 shrink-0 text-accent" />
         <div>
           <h2 className="font-semibold">This is a frontend travel demo</h2>
-          <p className="mt-2 text-sm leading-relaxed text-hero-foreground/75">
+          <p className="mt-2 text-sm leading-relaxed text-hero-foreground">
             Prices, ratings, trips, itineraries and confirmations are samples. Currency conversion
             uses fixed demo rates, not live financial data. No payment is taken and no confirmation
             email is sent. Favourites, reviews and feedback are temporary React state; customer

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CompanyLocation } from "@/components/CompanyLocation";
+import { CustomerFeedbackForm } from "@/components/CustomerFeedbackForm";
 import { PageShell } from "@/components/PageShell";
 import { CONTACT_INFO } from "@/lib/contact";
 
@@ -132,11 +133,11 @@ function ContactPage() {
 
           <div className="rounded-3xl bg-card p-6 shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-elegant">
             <div className="flex items-start gap-4">
-              <span className="rounded-2xl bg-[#25D366]/15 p-3 text-[#1ea952]">
+              <span className="rounded-2xl bg-[#25D366]/15 p-3 text-emerald-900">
                 <MessageCircle className="h-6 w-6" />
               </span>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[#1ea952]">Instant chat</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-emerald-900">Instant chat</p>
                 <h2 className="mt-1 font-display text-2xl">WhatsApp Concierge</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Quick itinerary questions, custom trip ideas, or transport help on WhatsApp.
@@ -165,7 +166,7 @@ function ContactPage() {
                   Office location
                 </p>
                 <h2 className="mt-1 font-display text-2xl">Kovilpatti office</h2>
-                <p className="mt-1.5 flex items-center gap-2 text-xs text-hero-foreground/65">
+                <p className="mt-1.5 flex items-center gap-2 text-xs text-hero-foreground">
                   <MapPin className="h-3.5 w-3.5 shrink-0 text-accent" />
                   {CONTACT_INFO.location}
                 </p>
@@ -210,7 +211,7 @@ function ContactPage() {
                   href={CONTACT_INFO.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-xl border border-border px-5 py-2.5 text-sm font-semibold transition hover:border-[#25D366] hover:text-[#1ea952]"
+                  className="inline-flex items-center gap-2 rounded-xl border border-border px-5 py-2.5 text-sm font-semibold transition hover:border-[#25D366] hover:text-emerald-900"
                 >
                   <MessageCircle className="h-4 w-4" />
                   Chat on WhatsApp
@@ -330,6 +331,7 @@ function ContactPage() {
         </div>
       </div>
 
+      <CustomerFeedbackForm />
       <CompanyLocation />
     </PageShell>
   );

@@ -41,8 +41,11 @@ describe("App routing", () => {
       "explore",
       "packages",
       "bookings",
+      "customer-details",
+      "customers",
       "wishlist",
       "reviews",
+      "feedback",
       "profile",
       "settings",
     ]) {

@@ -6,6 +6,7 @@ export type AdminNotificationToggles = {
   advanceSubmitted: boolean;
   cancellationRequests: boolean;
   tripReminders: boolean;
+  quoteSent: boolean;
 };
 
 export type AdminSettings = {
@@ -63,6 +64,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
     advanceSubmitted: true,
     cancellationRequests: true,
     tripReminders: true,
+    quoteSent: true,
   },
 };
 
@@ -165,15 +167,19 @@ export function splitPaymentAmount(
   };
 }
 
-export function getPaymentStatus(booking: { paymentStatus?: PaymentStatus }): PaymentStatus {
+export function getPaymentStatus(booking: { paymentStatus?: PaymentStatus | undefined }): PaymentStatus {
   return booking.paymentStatus ?? "advance_pending";
 }
 
-export function canSetConfirmed(currentStatus: string, paymentStatus: PaymentStatus): boolean {
+export function canSetConfirmed(
+  currentStatus: string,
+  paymentStatus: PaymentStatus,
+  quoteStatus?: "none" | "sent" | "accepted",
+): boolean {
   return (
     currentStatus === "Confirmed" ||
-    paymentStatus === "advance_received" ||
-    paymentStatus === "fully_paid"
+    (quoteStatus === "accepted" &&
+      (paymentStatus === "advance_received" || paymentStatus === "fully_paid"))
   );
 }
 
@@ -194,24 +200,142 @@ export function transitionPaymentStatus(
   return next;
 }
 
+function parseCalendarDateUtc(travelDate: string): number | null {
+  const dateParts = travelDate.split("-").map(Number);
+  if (dateParts.length !== 3 || dateParts.some((part) => !Number.isInteger(part))) {
+    return null;
+  }
+  const [year, month, day] = dateParts;
+  const utc = Date.UTC(year!, month! - 1, day!);
+  const parsedDate = new Date(utc);
+  if (
+    !Number.isFinite(utc) ||
+    parsedDate.getUTCFullYear() !== year ||
+    parsedDate.getUTCMonth() !== month! - 1 ||
+    parsedDate.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return utc;
+}
+
 export function getDaysBeforeTravel(travelDate: string, now = new Date()): number {
   const dateParts = travelDate.split("-").map(Number);
   if (dateParts.length !== 3 || dateParts.some((part) => !Number.isInteger(part))) {
     throw new Error("Travel date must use YYYY-MM-DD.");
   }
-  const [year, month, day] = dateParts;
-  const travelDay = Date.UTC(year!, month! - 1, day!);
-  const parsedDate = new Date(travelDay);
-  if (
-    !Number.isFinite(travelDay) ||
-    parsedDate.getUTCFullYear() !== year ||
-    parsedDate.getUTCMonth() !== month! - 1 ||
-    parsedDate.getUTCDate() !== day
-  ) {
+  const travelDay = parseCalendarDateUtc(travelDate);
+  if (travelDay === null) {
     throw new Error("Travel date must be a valid calendar date.");
   }
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.floor((travelDay - today) / 86_400_000);
+}
+
+export function getTripEndDate(
+  travelDate: string,
+  duration?: { nights?: number | undefined; tripDays?: number | undefined },
+): string | null {
+  const startUtc = parseCalendarDateUtc(travelDate);
+  if (startUtc === null) return null;
+  const nights =
+    typeof duration?.nights === "number" && Number.isFinite(duration.nights) && duration.nights >= 0
+      ? Math.floor(duration.nights)
+      : typeof duration?.tripDays === "number" &&
+          Number.isFinite(duration.tripDays) &&
+          duration.tripDays >= 1
+        ? Math.max(0, Math.floor(duration.tripDays) - 1)
+        : 0;
+  return new Date(startUtc + nights * 86_400_000).toISOString().slice(0, 10);
+}
+
+export function hasTripEndDatePassed(
+  travelDate: string,
+  duration?: { nights?: number | undefined; tripDays?: number | undefined },
+  now = new Date(),
+): boolean {
+  const endDate = getTripEndDate(travelDate, duration);
+  if (!endDate) return false;
+  const endUtc = parseCalendarDateUtc(endDate);
+  if (endUtc === null) return false;
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return todayUtc > endUtc;
+}
+
+export function isBookingFullyPaid(booking: {
+  paymentStatus?: PaymentStatus | undefined;
+  advanceReceivedAt?: string | undefined;
+  balanceReceivedAt?: string | undefined;
+}): boolean {
+  return (
+    getPaymentStatus(booking) === "fully_paid" ||
+    (Boolean(booking.advanceReceivedAt) && Boolean(booking.balanceReceivedAt))
+  );
+}
+
+export function shouldAutoCompleteBooking(
+  booking: {
+    status?: string | undefined;
+    date: string;
+    nights?: number | undefined;
+    tripDays?: number | undefined;
+    paymentStatus?: PaymentStatus | undefined;
+    advanceReceivedAt?: string | undefined;
+    balanceReceivedAt?: string | undefined;
+  },
+  now = new Date(),
+): boolean {
+  if (booking.status === "Completed" || booking.status === "Cancelled") return false;
+  return (
+    hasTripEndDatePassed(
+      booking.date,
+      { nights: booking.nights, tripDays: booking.tripDays },
+      now,
+    ) && isBookingFullyPaid(booking)
+  );
+}
+
+export function getBookingPaidAmount(booking: {
+  paymentStatus?: PaymentStatus | undefined;
+  totalAmount?: number | undefined;
+  advanceAmount?: number | undefined;
+  balanceAmount?: number | undefined;
+  advanceReceivedAt?: string | undefined;
+  balanceReceivedAt?: string | undefined;
+}): number {
+  if (isBookingFullyPaid(booking)) {
+    if (typeof booking.totalAmount === "number" && Number.isFinite(booking.totalAmount) && booking.totalAmount > 0) {
+      return booking.totalAmount;
+    }
+    return (booking.advanceAmount ?? 0) + (booking.balanceAmount ?? 0);
+  }
+  if (getPaymentStatus(booking) === "advance_received" || Boolean(booking.advanceReceivedAt)) {
+    return booking.advanceAmount ?? 0;
+  }
+  return 0;
+}
+
+export const UPCOMING_REMINDER_WINDOW_DAYS = 3;
+
+export function getUpcomingDaysRemaining(travelDate: string, now = new Date()): number | null {
+  const travelDay = parseCalendarDateUtc(travelDate);
+  if (travelDay === null) return null;
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.floor((travelDay - today) / 86_400_000);
+  if (days < 0 || days > UPCOMING_REMINDER_WINDOW_DAYS) return null;
+  return days;
+}
+
+export function formatUpcomingStartLabel(daysRemaining: number): string {
+  if (daysRemaining <= 0) return "Starts Today";
+  if (daysRemaining === 1) return "Starts Tomorrow";
+  return `Starts in ${daysRemaining} days`;
+}
+
+export function formatUpcomingCardBadge(daysRemaining: number): string {
+  if (daysRemaining <= 0) return "Upcoming Today";
+  if (daysRemaining === 1) return "Upcoming Tomorrow";
+  return `Upcoming in ${daysRemaining} days`;
 }
 
 export function calculateCancellationRefund({
@@ -252,8 +376,7 @@ export function claimReminderMilestone(
 
 export function buildWhatsAppLink(phone: string | undefined, message: string): string | null {
   if (!phone?.trim()) return null;
-  let digits = phone.replace(/\D/g, "");
-  if (digits.length === 10) digits = `91${digits}`;
+  const digits = phone.replace(/\D/g, "");
   if (!digits) return null;
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }

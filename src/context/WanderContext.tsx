@@ -1,7 +1,18 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { getDemoSession } from '../lib/demo-auth';
 import { BOOKINGS_CHANGED_EVENT, type PaymentStatus } from '../lib/booking-payments';
-import type { CancellationRequest } from '../lib/customer-bookings';
+import type {
+  BookingQuote,
+  CancellationRequest,
+  MealPreference,
+} from '../lib/customer-bookings';
+import type { EstimatedBreakdown, EstimateTransport } from '../lib/trip-estimate';
+import type { PackageRates } from '../data/package-rates';
+import type { StayTier } from '../data/stays';
+import { readStoredPhone } from "../lib/phone";
+import { cleanBookingArray } from "../lib/deleted-bookings";
+import { supabase } from "../lib/supabase";
+import { loadCustomerProfile, phoneSelectorCountryCode, saveCustomerProfile } from "../lib/customer-profile";
 
 export interface Booking {
   id: string;
@@ -14,6 +25,10 @@ export interface Booking {
   customerName?: string;
   email?: string;
   phone?: string;
+  phoneCountryCode?: string;
+  phoneVerified?: boolean;
+  phoneVerifiedAt?: string;
+  otpMode?: "demo" | "sms";
   bookedAt?: string;
   totalAmount?: number;
   advanceAmount?: number;
@@ -29,6 +44,32 @@ export interface Booking {
   refundPercent?: number;
   statusHistory?: Array<{ status: string; at: string }>;
   cancellationRequest?: CancellationRequest;
+  nights?: number;
+  tripDays?: number;
+  rooms?: number;
+  selectedNearby?: string[];
+  stayOptionId?: string;
+  stayName?: string;
+  stayArea?: string;
+  stayTier?: StayTier;
+  pricePerNightAtBooking?: number;
+  priceSource?: "estimate";
+  transportMode?: string;
+  estimatedBreakdown?: EstimatedBreakdown;
+  ratesSnapshot?: PackageRates;
+  mealPreference?: MealPreference;
+  quote?: BookingQuote;
+  quoteHistory?: BookingQuote[];
+  estimateInput?: {
+    destinationId: string;
+    distanceKm: number;
+    transport: EstimateTransport;
+    nights: number;
+    rooms?: number;
+    stay: { tier: StayTier; estimatedPricePerRoomPerNight: number };
+    comfortStayPrice?: number;
+    selectedNearby?: string[];
+  };
   status: 'Confirmed' | 'Upcoming' | 'Completed' | 'Cancelled';
 }
 
@@ -48,11 +89,38 @@ interface WanderContextType {
   cancelBooking: (id: string) => void;
   reviews: Review[];
   addReview: (review: Omit<Review, 'id' | 'date'>) => void;
-  userProfile: { name: string; email: string; phone: string; bio: string };
-  updateProfile: (data: { name: string; email: string; phone: string; bio: string }) => void;
+  userProfile: {
+    name: string;
+    email: string;
+    phone: string;
+    phoneCountryCode: string;
+    bio: string;
+  };
+  updateProfile: (data: {
+    name: string;
+    email: string;
+    phone: string;
+    phoneCountryCode: string;
+    bio: string;
+  }) => Promise<void>;
 }
 
 const WanderContext = createContext<WanderContextType | undefined>(undefined);
+
+function loadSavedBookings(): Booking[] {
+  const saved = localStorage.getItem("wwz_bookings");
+  if (!saved) return [];
+  try {
+    const parsed: unknown = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return [];
+    const clean = cleanBookingArray(parsed as Booking[]);
+    if (clean.length !== parsed.length) localStorage.setItem("wwz_bookings", JSON.stringify(clean));
+    return clean;
+  } catch {
+    localStorage.setItem("wwz_bookings", "[]");
+    return [];
+  }
+}
 
 export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [wishlist, setWishlist] = useState<string[]>(() => {
@@ -60,13 +128,7 @@ export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return saved ? JSON.parse(saved) : ['Santorini Escape', 'Swiss Alps Luxury'];
   });
 
-  const [bookings, setBookings] = useState<Booking[]>(() => {
-    const saved = localStorage.getItem('wwz_bookings');
-    return saved ? JSON.parse(saved) : [
-      { id: 'WWZ-101', destination: 'Maldives Atoll', packageTitle: '5 Days Royal Lagoon', date: '2026-12-24', guests: 2, price: '₹1,45,000', status: 'Upcoming' },
-      { id: 'WWZ-102', destination: 'Kyoto Zen Heritage', packageTitle: '7 Days Cultural Zen', date: '2026-10-12', guests: 2, price: '₹1,80,000', status: 'Completed' }
-    ];
-  });
+  const [bookings, setBookings] = useState<Booking[]>(loadSavedBookings);
 
   const [reviews, setReviews] = useState<Review[]>(() => {
     const saved = localStorage.getItem('wwz_reviews');
@@ -84,20 +146,62 @@ export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       phone: '+91 98765 43210',
       bio: 'Luxury travel enthusiast exploring hidden gems across the globe.'
     };
-    return adminSession
-      ? { ...profile, name: adminSession.fullName, email: adminSession.email }
-      : profile;
+    const savedPhone = readStoredPhone(profile.phone, profile.phoneCountryCode);
+    return {
+      ...profile,
+      phone: savedPhone.e164,
+      phoneCountryCode: savedPhone.countryCode,
+      ...(adminSession ? { name: adminSession.fullName, email: adminSession.email } : {}),
+    };
   });
 
+  const skipInitialBookingsSaveRef = React.useRef(true);
+
   useEffect(() => { localStorage.setItem('wwz_wishlist', JSON.stringify(wishlist)); }, [wishlist]);
-  useEffect(() => { localStorage.setItem('wwz_bookings', JSON.stringify(bookings)); }, [bookings]);
+  useEffect(() => {
+    if (skipInitialBookingsSaveRef.current) {
+      skipInitialBookingsSaveRef.current = false;
+      return;
+    }
+    localStorage.setItem('wwz_bookings', JSON.stringify(bookings));
+  }, [bookings]);
   useEffect(() => { localStorage.setItem('wwz_reviews', JSON.stringify(reviews)); }, [reviews]);
   useEffect(() => { localStorage.setItem('wwz_profile', JSON.stringify(userProfile)); }, [userProfile]);
 
   useEffect(() => {
+    let active = true;
+    const loadProfile = async () => {
+      if (!supabase) return;
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError) {
+        console.error("Supabase profile session lookup failed", authError);
+        return;
+      }
+      if (!authData.user) return;
+      try {
+        const row = await loadCustomerProfile(authData.user.id);
+        if (!active || !row) return;
+        const countryCode = phoneSelectorCountryCode(row.phone_country_code, row.phone ?? "");
+        const storedPhone = readStoredPhone(row.phone ?? "", countryCode);
+        setUserProfile((current: { name: string; email: string; phone: string; phoneCountryCode: string; bio: string }) => ({
+          ...current,
+          name: row.full_name,
+          email: authData.user.email ?? current.email,
+          phone: storedPhone.e164,
+          phoneCountryCode: countryCode,
+          bio: row.bio,
+        }));
+      } catch (error) {
+        console.error("Supabase profile load failed", error);
+      }
+    };
+    void loadProfile();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     const refreshBookings = () => {
-      const saved = localStorage.getItem('wwz_bookings');
-      setBookings(saved ? JSON.parse(saved) as Booking[] : []);
+      setBookings(loadSavedBookings());
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === 'wwz_bookings') refreshBookings();
@@ -117,7 +221,7 @@ export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const addBooking = (newBooking: Omit<Booking, 'id' | 'status'>) => {
     const created: Booking = {
       ...newBooking,
-      id: `WWZ-${Math.floor(100 + Math.random() * 900)}`,
+      id: `WWZ-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
       bookedAt: newBooking.bookedAt ?? new Date().toISOString(),
       status: 'Confirmed'
     };
@@ -137,7 +241,26 @@ export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setReviews(prev => [created, ...prev]);
   };
 
-  const updateProfile = (data: { name: string; email: string; phone: string; bio: string }) => {
+  const updateProfile = async (data: {
+    name: string;
+    email: string;
+    phone: string;
+    phoneCountryCode: string;
+    bio: string;
+  }) => {
+    if (!supabase) throw new Error("Supabase is not configured. Your profile was not saved.");
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError) {
+      console.error("Supabase profile session lookup failed", authError);
+      throw new Error(`Could not verify your account: ${authError.message}`);
+    }
+    if (!authData.user) throw new Error("Sign in to your Supabase account before saving profile details.");
+    await saveCustomerProfile(authData.user.id, {
+      fullName: data.name,
+      phone: data.phone,
+      phoneCountryCode: data.phoneCountryCode,
+      bio: data.bio,
+    });
     setUserProfile(data);
   };
 

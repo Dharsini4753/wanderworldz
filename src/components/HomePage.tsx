@@ -16,14 +16,15 @@ import {
   Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { categories, destinations, featuredDestinations, trending, gems } from "@/data/travel";
+import { categories, destinations, featuredDestinations, trending, gems, destinationCatalog } from "@/data/travel";
 import { countries } from "@/data/places";
 import { BestTimeBadges } from "@/components/BestTime";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { MoreMenu } from "@/components/MoreMenu";
 import { SiteFooter } from "@/components/SiteFooter";
-import { handleDestinationImageError } from "@/lib/destination-image";
 import { useTravelState } from "@/lib/travel-state";
+import { useWander } from "@/context/WanderContext";
+import { matchDestinationsForVibe } from "@/lib/travel-vibe";
 import { recordDestinationWishlistAction } from "@/lib/wishlist-ranking";
 
 export const homeHead = () => ({
@@ -76,6 +77,12 @@ export function HomePage() {
     setTravelDate,
     reviews,
   } = useTravelState();
+
+  const { userProfile } = useWander();
+  const vibeRecommendations = useMemo(() => {
+    if (!userProfile?.bio?.trim()) return [];
+    return matchDestinationsForVibe(userProfile.bio, destinationCatalog, 4);
+  }, [userProfile?.bio]);
 
   const savedCount = favourites.length + savedExplorePlaces.length;
   const averageReviewRating =
@@ -169,7 +176,7 @@ export function HomePage() {
               <Link
                 key={to}
                 to={to}
-                className="group relative whitespace-nowrap text-sm tracking-wide text-hero-foreground/80 transition hover:text-hero-foreground"
+                className="group relative whitespace-nowrap text-sm tracking-wide text-hero-foreground transition hover:text-hero-foreground"
                 activeProps={{
                   className:
                     "group relative whitespace-nowrap text-sm tracking-wide text-accent font-semibold",
@@ -180,7 +187,7 @@ export function HomePage() {
                 <span className="absolute -bottom-1 left-0 h-px w-0 bg-accent transition-all duration-300 group-hover:w-full" />
               </Link>
             ))}
-            <MoreMenu className="group relative inline-flex items-center gap-1 whitespace-nowrap text-sm tracking-wide text-hero-foreground/80 transition hover:text-hero-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent" />
+            <MoreMenu className="group relative inline-flex items-center gap-1 whitespace-nowrap text-sm tracking-wide text-hero-foreground transition hover:text-hero-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent" />
           </div>
 
           {/* Right: Wishlist, CTA & Mobile Controls */}
@@ -192,7 +199,7 @@ export function HomePage() {
               type="button"
               onClick={() => setFavouritesOpen(true)}
               aria-label={`Open saved wishlist (${savedCount} saved)`}
-              className="flex shrink-0 items-center gap-1.5 rounded-full border border-hero-foreground/20 bg-hero-foreground/10 px-2.5 py-2 text-xs font-semibold text-hero-foreground/90 transition hover:border-accent hover:text-accent sm:px-3"
+              className="flex shrink-0 items-center gap-1.5 rounded-full border border-hero-foreground/20 bg-hero-foreground/10 px-2.5 py-2 text-xs font-semibold text-hero-foreground transition hover:border-accent hover:text-accent sm:px-3"
             >
               <Heart
                 className="h-3.5 w-3.5 text-accent sm:h-4 sm:w-4"
@@ -268,7 +275,7 @@ export function HomePage() {
           <h1 className="max-w-4xl font-display text-5xl leading-[1.05] text-hero-foreground sm:text-7xl lg:text-8xl animate-in fade-in slide-in-from-bottom-6 duration-1000">
             The world is <em className="text-accent">waiting</em> for you.
           </h1>
-          <p className="mt-6 max-w-xl text-lg text-hero-foreground/80 animate-in fade-in duration-1000">
+          <p className="mt-6 max-w-xl text-lg text-hero-foreground animate-in fade-in duration-1000">
             Hand-picked escapes, secret corners and unforgettable stays — designed for travellers
             who want more.
           </p>
@@ -290,7 +297,7 @@ export function HomePage() {
                   }}
                   placeholder="Where to?"
                   aria-label="Destination"
-                  className="w-full min-w-0 bg-transparent text-hero-foreground placeholder:text-hero-foreground/60 outline-hidden"
+                  className="w-full min-w-0 bg-transparent text-hero-foreground placeholder:text-hero-foreground outline-hidden"
                 />
               </label>
               {showSuggestions && suggestions.length > 0 && (
@@ -371,20 +378,20 @@ export function HomePage() {
           <div className="mt-12 flex flex-wrap gap-8 text-hero-foreground sm:gap-10">
             <a href="#destinations" className="group transition hover:text-accent">
               <div className="font-display text-3xl">{featuredDestinations.length}</div>
-              <div className="text-xs uppercase tracking-widest text-hero-foreground/60 transition group-hover:text-accent">
+              <div className="text-xs uppercase tracking-widest text-hero-foreground transition group-hover:text-accent">
                 Featured destinations
               </div>
             </a>
             <Link to="/explore" className="group transition hover:text-accent">
               <div className="font-display text-3xl">{countries.length}</div>
-              <div className="text-xs uppercase tracking-widest text-hero-foreground/60 transition group-hover:text-accent">
+              <div className="text-xs uppercase tracking-widest text-hero-foreground transition group-hover:text-accent">
                 Countries in Explore
               </div>
             </Link>
             {averageReviewRating !== null && (
               <Link to="/reviews" className="group transition hover:text-accent">
                 <div className="font-display text-3xl">{averageReviewRating}</div>
-                <div className="text-xs uppercase tracking-widest text-hero-foreground/60 transition group-hover:text-accent">
+                <div className="text-xs uppercase tracking-widest text-hero-foreground transition group-hover:text-accent">
                   Average rating
                 </div>
               </Link>
@@ -392,6 +399,104 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* Recommended for Your Travel Vibe */}
+      {userProfile?.bio?.trim() && vibeRecommendations.length > 0 && (
+        <section id="vibe-recommendations" className="mx-auto max-w-7xl scroll-mt-24 px-6 pt-20">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-6 w-6 text-accent animate-pulse" />
+              <SectionTitle eyebrow="Personalized" title="Recommended for Your Travel Vibe" />
+            </div>
+            <p className="text-sm text-muted-foreground max-w-md">
+              Tailored to your bio: <span className="italic font-medium text-foreground">&ldquo;{userProfile.bio}&rdquo;</span>
+            </p>
+          </div>
+          <div className="mt-8 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
+            {vibeRecommendations.map((d) => {
+              const saved = favourites.includes(d.id);
+              return (
+                <article
+                  key={d.id}
+                  className="group relative overflow-hidden rounded-3xl bg-card shadow-card transition-all duration-500 hover:-translate-y-2 hover:shadow-elegant animate-fade-slide"
+                >
+                  <div className="relative aspect-[4/5] overflow-hidden">
+                    <Link
+                      to="/destinations/$id"
+                      params={{ id: d.id }}
+                      className="block h-full w-full"
+                    >
+                      {d.image ? (
+                        <img
+                          src={d.image}
+                          alt={`${d.name}, ${d.country}`}
+                          onError={(event) => event.currentTarget.remove()}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
+                        />
+                      ) : (
+                        <div className="h-full w-full bg-gradient-to-br from-slate-200 to-slate-100" aria-label={`No photo for ${d.name}`} />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-card" />
+                    </Link>
+                    <button
+                      type="button"
+                      aria-label={`${saved ? "Remove" : "Save"} ${d.name}`}
+                      onClick={() => handleToggleFav(d.id, d.name)}
+                      className={`glass absolute right-4 top-4 rounded-full p-2.5 text-hero-foreground transition hover:scale-110 active:scale-95 ${
+                        poppingId === d.id ? "animate-heart-pop" : ""
+                      }`}
+                    >
+                      <Heart
+                        className={`h-4 w-4 transition-colors ${saved ? "text-accent" : ""}`}
+                        fill={saved ? "currentColor" : "none"}
+                      />
+                    </button>
+                    <span className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-xs text-hero-foreground">
+                      {d.category}
+                    </span>
+                    <BestTimeBadges destinationId={d.id} className="absolute left-4 top-12 z-10" />
+                    <Link
+                      to="/destinations/$id"
+                      params={{ id: d.id }}
+                      className="absolute inset-x-0 bottom-0 p-5 text-hero-foreground"
+                    >
+                      <div className="flex items-center gap-1 text-xs text-hero-foreground">
+                        <MapPin className="h-3 w-3" />
+                        {d.country}
+                      </div>
+                      <h3 className="font-display text-2xl">{d.name}</h3>
+                      <div className="mt-2 flex items-center justify-between text-sm">
+                        <span className="flex items-center gap-1">
+                          <Star className="h-4 w-4 text-accent" fill="currentColor" />
+                          {d.rating}
+                        </span>
+                        <span>{d.days} days</span>
+                      </div>
+                    </Link>
+                  </div>
+                  <div className="flex items-center justify-between px-5 py-4 text-sm font-semibold">
+                    <Link
+                      to="/plan"
+                      search={{ destination: d.id }}
+                      className="text-xs text-muted-foreground transition hover:text-accent"
+                    >
+                      Plan &rarr;
+                    </Link>
+                    <Link
+                      to="/destinations/$id"
+                      params={{ id: d.id }}
+                      className="text-xs text-accent transition hover:underline"
+                    >
+                      Explore &rarr;
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Categories */}
       <section id="categories" className="mx-auto max-w-7xl scroll-mt-24 px-6 pt-24">
@@ -500,13 +605,17 @@ export function HomePage() {
                       params={{ id: d.id }}
                       className="block h-full w-full"
                     >
-                      <img
-                        src={d.image}
-                        alt={`${d.name}, ${d.country}`}
-                        onError={handleDestinationImageError}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
-                      />
+                      {d.image ? (
+                        <img
+                          src={d.image}
+                          alt={`${d.name}, ${d.country}`}
+                          onError={(event) => event.currentTarget.remove()}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
+                        />
+                      ) : (
+                        <div className="h-full w-full bg-gradient-to-br from-slate-200 to-slate-100" aria-label={`No verified photo for ${d.name}`} />
+                      )}
                       <div className="absolute inset-0 bg-gradient-card" />
                     </Link>
                     <button
@@ -535,7 +644,7 @@ export function HomePage() {
                       params={{ id: d.id }}
                       className="absolute inset-x-0 bottom-0 p-5 text-hero-foreground"
                     >
-                      <div className="flex items-center gap-1 text-xs text-hero-foreground/80">
+                      <div className="flex items-center gap-1 text-xs text-hero-foreground">
                         <MapPin className="h-3 w-3" />
                         {d.country}
                       </div>
@@ -587,13 +696,7 @@ export function HomePage() {
                   i === 0 ? "md:col-span-2 md:row-span-2" : i === 1 ? "md:col-span-2" : ""
                 }`}
               >
-                <img
-                  src={t.image}
-                  alt={t.name}
-                  onError={handleDestinationImageError}
-                  loading="lazy"
-                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
-                />
+                {t.image && <img src={t.image} alt={t.name} onError={(event) => event.currentTarget.remove()} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-110" />}
                 <div className="absolute inset-0 bg-gradient-card" />
                 <span className="absolute left-5 top-5 flex items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-semibold text-accent-foreground">
                   <Flame className="h-3 w-3" />
@@ -624,13 +727,11 @@ export function HomePage() {
                   params={{ id: g.id }}
                   className="relative block overflow-hidden rounded-[2rem] shadow-card transition duration-500 group-hover:-translate-y-1 group-hover:shadow-elegant"
                 >
-                  <img
-                    src={g.image}
-                    alt={g.name}
-                    onError={handleDestinationImageError}
-                    loading="lazy"
-                    className="aspect-[3/4] w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                  />
+                  {g.image ? (
+                    <img src={g.image} alt={g.name} onError={(event) => event.currentTarget.remove()} loading="lazy" className="aspect-[3/4] w-full object-cover transition-transform duration-700 group-hover:scale-105" />
+                  ) : (
+                    <div className="aspect-[3/4] bg-gradient-to-br from-slate-200 to-slate-100" aria-label={`No verified photo for ${g.name}`} />
+                  )}
                   <span className="glass absolute bottom-4 left-4 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-hero-foreground opacity-0 transition duration-300 group-hover:opacity-100">
                     View journey <ArrowRight className="h-3.5 w-3.5" />
                   </span>

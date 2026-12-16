@@ -1,12 +1,21 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { ArrowRight, Bookmark, MapPin, Search, X } from "lucide-react";
+import { ArrowRight, Bookmark, ExternalLink, MapPin, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/PageShell";
 import { countries } from "@/data/places";
-import { destinations } from "@/data/travel";
+import { destinations, getVerifiedPlacePhoto, type Destination } from "@/data/travel";
+import { journeyDetails } from "@/data/journeys";
 import { useTravelState } from "@/lib/travel-state";
 import { recordExploreWishlistAction } from "@/lib/wishlist-ranking";
+import { usePlacePhoto } from "@/lib/place-photo";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/explore")({
   head: () => ({
@@ -32,6 +41,18 @@ function Explore() {
   const [cid, setCid] = useState(countries[0]?.id ?? "");
   const [region, setRegion] = useState("All");
   const [q, setQ] = useState("");
+  const [selectedPlace, setSelectedPlace] = useState<{
+    name: string;
+    note: string;
+    region: string;
+    country: string;
+  } | null>(null);
+  const selectedPlacePhoto = usePlacePhoto(
+    selectedPlace?.name ?? "",
+    selectedPlace?.region ?? "",
+    selectedPlace?.country ?? "",
+    selectedPlace?.note ?? "",
+  );
   const { savedExplorePlaces, toggleExplorePlace } = useTravelState();
 
   const country = countries.find((c) => c.id === cid) ?? countries[0]!;
@@ -64,6 +85,46 @@ function Explore() {
     setRegion("All");
     setQ("");
   };
+
+  const destinationForPlace = (placeName: string, placeCountry: string, placeRegion?: string): Destination => {
+    const normalizedPlace = placeName.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const matchingDestination = destinations.find((destination) => {
+        if (destination.country.toLowerCase() !== placeCountry.toLowerCase()) return false;
+        const normalizedDestination = `${destination.id} ${destination.name}`
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, " ")
+          .trim();
+        return normalizedDestination.includes(normalizedPlace) || normalizedPlace.includes(normalizedDestination);
+      });
+    const verifiedPhoto = getVerifiedPlacePhoto(placeName, placeRegion ?? "", placeCountry);
+    if (matchingDestination) return { ...matchingDestination, image: verifiedPhoto?.url ?? "" };
+    return {
+      id: `explore-${normalizedPlace.replace(/\s+/g, "-") || "place"}`,
+      name: placeName,
+      country: placeCountry,
+      ...(placeRegion ? { region: placeRegion } : {}),
+      category: "Culture",
+      rating: 4.5,
+      days: 4,
+      image: verifiedPhoto?.url ?? "",
+      blurb: `${placeName} in ${placeRegion ? `${placeRegion}, ` : ""}${placeCountry}`,
+    };
+  };
+
+  const placeDescription = (place: NonNullable<typeof selectedPlace>) => {
+    const destination = destinationForPlace(place.name, place.country, place.region);
+    const journey = journeyDetails[destination.id];
+    if (journey && `${journey.description} ${journey.highlights.join(" ")}`.toLowerCase().includes(place.name.toLowerCase())) {
+      return journey.description;
+    }
+    return `${place.name} is one of the notable sights in ${place.region}, ${place.country}. ${place.note.endsWith(".") ? place.note : `${place.note}.`} Take time to enjoy the surrounding landscape, local character and nearby points of interest, and check current visitor guidance before you go.`;
+  };
+
+  const placeSearchText = selectedPlace
+    ? `${selectedPlace.name}, ${selectedPlace.region}, ${selectedPlace.country}`
+    : "";
+  const mapSearchUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(placeSearchText).replaceAll("%20", "+")}`;
+  const mapEmbedUrl = `https://www.google.com/maps?q=${encodeURIComponent(placeSearchText)}&output=embed`;
 
   return (
     <PageShell eyebrow="Explore the world" title="Places by country & state">
@@ -215,17 +276,29 @@ function Explore() {
                   (item) => item.countryName === country.name && item.placeName === p.name,
                 );
                 return (
-                  <div
+                  <article
                     key={p.name}
-                    className="group flex items-start justify-between gap-3 rounded-2xl bg-card p-5 shadow-card transition duration-300 hover:-translate-y-1 hover:shadow-elegant"
+                    className="group relative flex items-start justify-between gap-3 rounded-2xl border border-border bg-white p-5 shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent hover:shadow-elegant"
                   >
-                    <div className="flex min-w-0 items-start gap-4">
+                    <button
+                      type="button"
+                      aria-label={`View location details for ${p.name}, ${r.name}, ${country.name}`}
+                      aria-haspopup="dialog"
+                      onClick={() => setSelectedPlace({ name: p.name, note: p.note, region: r.name, country: country.name })}
+                      className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <span className="sr-only">View location</span>
+                    </button>
+                    <div className="pointer-events-none relative z-0 flex min-w-0 items-start gap-4">
                       <span className="shrink-0 rounded-full bg-accent/15 p-2.5 text-accent transition group-hover:bg-accent group-hover:text-accent-foreground">
                         <MapPin className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
                         <h3 className="font-semibold">{p.name}</h3>
                         <p className="text-sm text-muted-foreground">{p.note}</p>
+                        <span className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-primary group-hover:text-accent">
+                          View Location <ArrowRight className="h-3.5 w-3.5" />
+                        </span>
                       </div>
                     </div>
                     <button
@@ -246,19 +319,88 @@ function Explore() {
                           toast.info(`Removed ${p.name} from wishlist`);
                         }
                       }}
-                      className={`shrink-0 rounded-full p-2 transition hover:bg-muted active:scale-90 ${
+                      className={`relative z-10 shrink-0 rounded-full p-2 transition hover:bg-muted active:scale-90 ${
                         isSaved ? "text-accent" : "text-muted-foreground hover:text-accent"
                       }`}
                     >
                       <Bookmark className="h-4 w-4" fill={isSaved ? "currentColor" : "none"} />
                     </button>
-                  </div>
+                  </article>
                 );
               })}
             </div>
           </section>
         ))}
       </div>
+      <Dialog open={Boolean(selectedPlace)} onOpenChange={(open) => { if (!open) setSelectedPlace(null); }}>
+        {selectedPlace && (
+          <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto border-slate-200 bg-white p-0 text-slate-950 shadow-2xl">
+            <div className="p-6 pb-4 sm:p-8 sm:pb-5">
+              <DialogHeader className="pr-8 text-left">
+                <p className="text-xs font-bold uppercase tracking-[0.2em] text-accent">Place details</p>
+                <DialogTitle className="mt-2 font-display text-3xl text-slate-950">{selectedPlace.name}</DialogTitle>
+                <DialogDescription className="font-semibold text-slate-700">
+                  {selectedPlace.region}, {selectedPlace.country}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="px-6 sm:px-8">
+                <img
+                  src={selectedPlacePhoto.url}
+                  alt={`${selectedPlace.name} photograph`}
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    if (image.src !== selectedPlacePhoto.fallbackUrl) image.src = selectedPlacePhoto.fallbackUrl;
+                    else image.remove();
+                  }}
+                  className="h-56 w-full rounded-2xl object-cover sm:h-72"
+                />
+                {selectedPlacePhoto.sourcePage && (
+                  <p className="mt-2 text-right text-[10px] text-slate-600">
+                    Photo source: <a className="underline" href={selectedPlacePhoto.sourcePage} target="_blank" rel="noreferrer">Wikimedia / Wikipedia</a>
+                  </p>
+                )}
+              </div>
+              <p className="mt-4 leading-7 text-slate-800">{placeDescription(selectedPlace)}</p>
+            </div>
+            <div className="px-6 sm:px-8">
+              <div className="overflow-hidden rounded-2xl border border-slate-300 bg-slate-100">
+                <iframe
+                  title={`Interactive map showing ${placeSearchText}`}
+                  src={mapEmbedUrl}
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className="h-64 w-full border-0 sm:h-80"
+                />
+              </div>
+              <p className="mt-2 text-xs font-medium text-slate-700">Map search for {placeSearchText}</p>
+            </div>
+            <div className="flex flex-col gap-3 p-6 pt-5 sm:flex-row sm:justify-end sm:px-8 sm:pb-8">
+              <a
+                href={mapSearchUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-400 bg-white px-4 py-3 text-sm font-bold text-slate-900 transition hover:border-primary hover:bg-slate-50"
+              >
+                Open in Google Maps <ExternalLink className="h-4 w-4" />
+              </a>
+              <Link
+                to="/plan"
+                search={{
+                  destination: destinationForPlace(selectedPlace.name, selectedPlace.country, selectedPlace.region).id,
+                  to: `${selectedPlace.name}, ${selectedPlace.region}`,
+                  place: selectedPlace.name,
+                  state: selectedPlace.region,
+                  country: selectedPlace.country,
+                }}
+                onClick={() => setSelectedPlace(null)}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground transition hover:bg-primary/90"
+              >
+                Plan a Trip Here <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          </DialogContent>
+        )}
+      </Dialog>
     </PageShell>
   );
 }

@@ -1,10 +1,10 @@
 import { redirect } from "@tanstack/react-router";
-import { getDemoSession } from "./demo-auth";
+import { isCurrentUserAdmin } from "./supabase";
 
-export const requireAdminSession = () => {
+export const requireAdminSession = async () => {
   if (typeof window === "undefined") return;
 
-  if (!getDemoSession()) {
+  if (!(await isCurrentUserAdmin())) {
     throw redirect({ to: "/admin/login" });
   }
 };

@@ -18,11 +18,13 @@ export const navItems = [
 export function PageShell({
   eyebrow,
   title,
+  unreadTripsCount = 0,
   showFooter = false,
   children,
 }: {
   eyebrow: string;
   title: string;
+  unreadTripsCount?: number;
   showFooter?: boolean;
   children: ReactNode;
 }) {
@@ -55,15 +57,20 @@ export function PageShell({
               <Link
                 key={to}
                 to={to}
-                className="group relative whitespace-nowrap text-sm tracking-wide text-hero-foreground/75 transition hover:text-accent"
+                className="group relative whitespace-nowrap text-sm tracking-wide text-hero-foreground transition hover:text-accent"
                 activeProps={{ className: "group relative whitespace-nowrap text-sm tracking-wide text-accent font-semibold" }}
                 activeOptions={{ exact: true }}
               >
                 {label}
+                {to === "/trips" && unreadTripsCount > 0 && (
+                  <span className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                    {unreadTripsCount}
+                  </span>
+                )}
                 <span className="absolute -bottom-1 left-0 h-px w-0 bg-accent transition-all duration-300 group-hover:w-full" />
               </Link>
             ))}
-            <MoreMenu className="group relative inline-flex items-center gap-1 whitespace-nowrap text-sm tracking-wide text-hero-foreground/75 transition hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent" />
+            <MoreMenu className="group relative inline-flex items-center gap-1 whitespace-nowrap text-sm tracking-wide text-hero-foreground transition hover:text-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent" />
           </div>
 
           {/* Right: Wishlist & Mobile Controls */}
@@ -104,6 +111,11 @@ export function PageShell({
                 activeOptions={{ exact: true }}
               >
                 {label}
+                {to === "/trips" && unreadTripsCount > 0 && (
+                  <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                    {unreadTripsCount}
+                  </span>
+                )}
               </Link>
             ))}
             <MoreMenu

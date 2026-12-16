@@ -1,4 +1,4 @@
-import type { Destination } from "./travel";
+import { getVerifiedPlacePhoto, type Destination, type VerifiedPlacePhoto } from "./travel";
 
 export type JourneyDetail = {
   coordinates: [number, number];
@@ -6,10 +6,11 @@ export type JourneyDetail = {
   pace: string;
   description: string;
   highlights: [string, string, string];
+  photo?: VerifiedPlacePhoto;
 };
 
 export const journeyDetails: Record<string, JourneyDetail> = {
-  "taj-mahal": { coordinates: [27.1751, 78.0421], bestTime: "October to March", pace: "Culture & heritage", description: "Trace the Mughal story from Agra Fort to the Taj Mahal, with time for marble workshops, old-city flavours and a quiet sunrise by the Yamuna.", highlights: ["Taj Mahal at sunrise", "Agra Fort and its royal chambers", "Mehtab Bagh across the Yamuna"] },
+  "taj-mahal": { coordinates: [27.1751, 78.0421], bestTime: "October to March", pace: "Culture & heritage", description: "Trace Mughal artistry at the Taj Mahal, with time for marble workshops, old-city flavours and a quiet sunrise by the Yamuna.", highlights: ["Taj Mahal at sunrise", "Marble inlay workshops", "Agra's old-city flavours"] },
   jaipur: { coordinates: [26.9124, 75.7873], bestTime: "October to March", pace: "Royal cities", description: "Explore rose-coloured boulevards, hilltop forts and craft bazaars with a locally paced journey through Rajasthan's capital.", highlights: ["Amber Fort", "City Palace and Hawa Mahal", "Johari Bazaar crafts"] },
   "kerala-backwaters": { coordinates: [9.4981, 76.3388], bestTime: "September to March", pace: "Slow water journeys", description: "Drift through narrow canals on a traditional houseboat, pause in lakeside villages and taste Kerala's coastal cooking.", highlights: ["Private houseboat cruise", "Village canoe ride", "Kerala sadya lunch"] },
   goa: { coordinates: [15.01, 74.0232], bestTime: "November to February", pace: "Beach & leisure", description: "Balance slow mornings on Palolem's crescent beach with Old Goa churches, spice gardens and a sunset kayak.", highlights: ["Palolem beach", "Old Goa heritage walk", "Cabo de Rama sunset"] },
@@ -63,14 +64,18 @@ export const journeyDetails: Record<string, JourneyDetail> = {
   leh: { coordinates: [34.1526, 77.5771], bestTime: "June to September", pace: "High-altitude culture", description: "Acclimatize gradually in Leh before visiting monasteries, the old palace and the stark landscapes of Ladakh.", highlights: ["Leh Palace", "Thiksey Monastery", "Shanti Stupa"] },
   agatti: { coordinates: [10.8564, 72.1933], bestTime: "October to March", pace: "Coral island retreat", description: "Discover Lakshadweep's lagoon and reef scenery at an unhurried pace, following local access and conservation guidance.", highlights: ["Agatti lagoon", "Reef-side snorkelling", "Island village"] },
   "puducherry-white-town": { coordinates: [11.9344, 79.8345], bestTime: "November to February", pace: "Seafront & French Quarter", description: "Walk the pastel streets of White Town, pause at cafés and temples, and finish with an evening by the Bay of Bengal.", highlights: ["White Town heritage walk", "Promenade Beach", "Sri Aurobindo Ashram"] },
+  udaipur: { coordinates: [24.5854, 73.7125], bestTime: "October to March", pace: "Lakes & royal heritage", description: "Explore Udaipur's lakeside palaces, old-city lanes and Mewar heritage, with time for a boat ride across Lake Pichola.", highlights: ["City Palace", "Lake Pichola boat ride", "Bagore Ki Haveli"] },
+  "baga-beach": { coordinates: [15.5553, 73.7517], bestTime: "November to February", pace: "Beach & nightlife", description: "Enjoy Baga's North Goa shoreline, water activities and beach cafés, then explore nearby coastal villages and markets.", highlights: ["Baga Beach", "Baga Creek", "Calangute coast"] },
 };
 
 export function getJourneyDetail(destination: Destination): JourneyDetail {
-  return journeyDetails[destination.id] ?? {
+  const detail = journeyDetails[destination.id] ?? {
     coordinates: [20, 0],
     bestTime: "Check local seasonal guidance",
     pace: destination.category,
     description: destination.blurb,
     highlights: [destination.name, `${destination.country} local experiences`, "A free day to explore"],
   };
+  const photo = getVerifiedPlacePhoto(destination.name, destination.region ?? "", destination.country);
+  return photo ? { ...detail, photo } : detail;
 }

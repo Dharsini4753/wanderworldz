@@ -62,7 +62,7 @@ export function BestTimeStrip({ destinationId }: { destinationId: string }) {
               className={`rounded px-0.5 py-1 text-center text-[9px] font-semibold leading-none sm:text-[10px] ${
                 isBestMonth
                   ? "bg-accent text-accent-foreground"
-                  : "bg-hero-foreground/10 text-hero-foreground/65"
+                  : "bg-hero-foreground/10 text-hero-foreground"
               }`}
             >
               {month}
@@ -70,7 +70,7 @@ export function BestTimeStrip({ destinationId }: { destinationId: string }) {
           );
         })}
       </div>
-      <p className="mt-2 text-xs font-normal leading-snug text-hero-foreground/75">{entry.note}</p>
+      <p className="mt-2 text-xs font-normal leading-snug text-hero-foreground">{entry.note}</p>
     </div>
   );
 }

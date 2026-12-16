@@ -19,7 +19,7 @@ const QUICK_LINKS = [
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-hero-foreground/10 bg-hero text-hero-foreground/80">
+    <footer className="border-t border-hero-foreground/10 bg-hero text-hero-foreground">
       <div className="mx-auto max-w-7xl px-6 py-14">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.35fr_1fr_1.15fr_1fr]">
           {/* Logo & About */}
@@ -32,7 +32,7 @@ export function SiteFooter() {
               <Compass className="h-7 w-7 text-accent" />
               WanderWorld
             </Link>
-            <p className="mt-4 max-w-sm text-sm leading-relaxed text-hero-foreground/70">
+            <p className="mt-4 max-w-sm text-sm leading-relaxed text-hero-foreground">
               Hand-picked escapes, hidden gems, and transparent trip planning across India and
               selected highlights in {countries.length} countries — crafted for curious travellers.
             </p>
@@ -54,7 +54,7 @@ export function SiteFooter() {
                 <li key={to}>
                   <Link
                     to={to}
-                    className="inline-block text-hero-foreground/75 transition duration-200 hover:translate-x-0.5 hover:text-accent"
+                    className="inline-block text-hero-foreground transition duration-200 hover:translate-x-0.5 hover:text-accent"
                   >
                     {label}
                   </Link>
@@ -72,7 +72,7 @@ export function SiteFooter() {
               <li>
                 <a
                   href={CONTACT_INFO.telHref}
-                  className="inline-flex items-center gap-2.5 text-hero-foreground/80 transition hover:text-accent"
+                  className="inline-flex items-center gap-2.5 text-hero-foreground transition hover:text-accent"
                 >
                   <Phone className="h-4 w-4 shrink-0 text-accent" />
                   <span>{CONTACT_INFO.phoneDisplay}</span>
@@ -83,13 +83,13 @@ export function SiteFooter() {
                   href={CONTACT_INFO.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2.5 text-hero-foreground/80 transition hover:text-[#25D366]"
+                  className="inline-flex items-center gap-2.5 text-hero-foreground transition hover:text-[#25D366]"
                 >
                   <MessageCircle className="h-4 w-4 shrink-0 text-[#25D366]" />
                   <span>WhatsApp Chat</span>
                 </a>
               </li>
-              <li className="flex items-center gap-2.5 text-hero-foreground/65">
+              <li className="flex items-center gap-2.5 text-hero-foreground">
                 <MapPin className="h-4 w-4 shrink-0 text-accent" />
                 <span>{CONTACT_INFO.location}</span>
               </li>
@@ -117,7 +117,7 @@ export function SiteFooter() {
             <h2 className="text-xs font-semibold uppercase tracking-[0.25em] text-accent">
               Connect With Us
             </h2>
-            <p className="mt-4 text-sm text-hero-foreground/70">
+            <p className="mt-4 text-sm text-hero-foreground">
               Chat with us on WhatsApp for custom route ideas.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2.5">
@@ -140,13 +140,13 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-hero-foreground/10 pt-6 text-xs text-hero-foreground/60 sm:flex-row">
+        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-hero-foreground/10 pt-6 text-xs text-hero-foreground sm:flex-row">
           <span>© 2026 WanderWorld. Crafted for curious souls.</span>
           <div className="flex items-center gap-5">
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-              className="inline-flex items-center gap-1 font-semibold text-hero-foreground/80 transition hover:text-accent"
+              className="inline-flex items-center gap-1 font-semibold text-hero-foreground transition hover:text-accent"
             >
               Back to top <ArrowUp className="h-3.5 w-3.5" />
             </button>

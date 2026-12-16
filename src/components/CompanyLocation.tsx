@@ -9,13 +9,13 @@ const EMBED_URL =
 
 export const ContactLocationCard: React.FC = () => {
   return (
-    <section className="max-w-5xl mx-auto my-10 p-6 md:p-8 bg-white rounded-3xl shadow-sm border border-slate-100 grid md:grid-cols-2 gap-6 items-center">
+    <section className="max-w-5xl mx-auto my-10 p-6 md:p-8 bg-white rounded-3xl shadow-sm border border-border grid md:grid-cols-2 gap-6 items-center">
       <div className="space-y-4">
         <a
           href={MAPS_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 text-amber-700 text-xs font-semibold hover:bg-amber-100 transition"
+          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 text-amber-900 text-xs font-semibold hover:bg-amber-100 transition"
         >
           <MapPin className="w-4 h-4 text-orange-600" />
           Company Location
@@ -45,7 +45,7 @@ export const ContactLocationCard: React.FC = () => {
         </div>
       </div>
 
-      <div className="rounded-2xl overflow-hidden border border-slate-200 h-64 w-full">
+      <div className="rounded-2xl overflow-hidden border border-border h-64 w-full">
         <iframe
           title="Wanderworldz Office Location - Kovilpatti"
           width="100%"
@@ -75,7 +75,7 @@ export const FooterLocationBlock: React.FC = () => {
         <span>Wanderworldz</span>
       </h4>
 
-      <address className="not-italic text-slate-300 leading-relaxed">
+      <address className="not-italic text-white leading-relaxed">
         Landmark: Loyal Mill Colony,<br />
         Thirumalai Nagar, 2nd Street, near Asia Forms,<br />
         Kovilpatti, Tamil Nadu - 628501, India.

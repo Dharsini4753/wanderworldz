@@ -3,9 +3,11 @@ export const ADMIN_TAB_IDS = [
   "explore",
   "packages",
   "bookings",
+  "customer-details",
   "customers",
   "wishlist",
   "reviews",
+  "feedback",
   "profile",
   "settings",
 ] as const;

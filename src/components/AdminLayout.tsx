@@ -1,12 +1,15 @@
 import React, { useState } from "react";
 import {
   CalendarCheck,
+  CalendarClock,
   ContactRound,
+  FolderCheck,
   Globe,
   Heart,
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquareText,
   Package,
   Settings,
   UserRound,
@@ -22,6 +25,8 @@ interface AdminLayoutProps {
   onLogout: () => void;
   theme: "light" | "dark";
   pendingBookingCount: number;
+  completedBookingCount?: number;
+  upcomingReminderCount?: number;
   pageTitle: string;
   children: React.ReactNode;
 }
@@ -29,8 +34,11 @@ interface AdminLayoutProps {
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "bookings", label: "Customer Bookings", icon: CalendarCheck },
+  { id: "customer-details", label: "Customer Details", icon: FolderCheck },
   { id: "customers", label: "Customers", icon: ContactRound },
   { id: "wishlist", label: "Wishlist Analytics", icon: Heart },
+  { id: "feedback", label: "Customer Feedback", icon: MessageSquareText },
+  { id: "reviews", label: "Travel Journal", icon: Globe },
   { id: "packages", label: "Packages & Destinations", icon: Package },
   { id: "profile", label: "Admin Profile", icon: UserRound },
   { id: "settings", label: "Settings", icon: Settings },
@@ -42,6 +50,8 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   onLogout,
   theme,
   pendingBookingCount,
+  completedBookingCount = 0,
+  upcomingReminderCount = 0,
   pageTitle,
   children,
 }) => {
@@ -71,13 +81,21 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             className={`group flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-medium transition ${
               isActive
                 ? "bg-[#C5A46D] text-[#142B3B] shadow-[0_8px_20px_-12px_rgba(197,164,109,0.8)]"
-                : "text-white/65 hover:bg-white/[0.07] hover:text-white"
+                : "text-white hover:bg-white/[0.07] hover:text-white"
             }`}
           >
             <Icon
               className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-[#142B3B]" : "text-[#C5A46D]"}`}
             />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.id === "bookings" && upcomingReminderCount > 0 && (
+              <span
+                aria-label={`${upcomingReminderCount} trip${upcomingReminderCount === 1 ? "" : "s"} starting within 3 days`}
+                className="min-w-5 rounded-full bg-amber-300 px-1.5 py-0.5 text-center text-[10px] font-bold text-[#142B3B]"
+              >
+                {upcomingReminderCount} soon
+              </span>
+            )}
             {item.id === "bookings" && pendingBookingCount > 0 && (
               <span
                 aria-label={`${pendingBookingCount} pending follow-up${pendingBookingCount === 1 ? "" : "s"}`}
@@ -88,6 +106,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 }`}
               >
                 {pendingBookingCount}
+              </span>
+            )}
+            {item.id === "customer-details" && completedBookingCount > 0 && (
+              <span
+                aria-label={`${completedBookingCount} completed tour${completedBookingCount === 1 ? "" : "s"}`}
+                className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold ${
+                  isActive ? "bg-[#142B3B]/10 text-[#142B3B]" : "bg-white/15 text-[#E4C98F]"
+                }`}
+              >
+                {completedBookingCount}
               </span>
             )}
           </button>
@@ -118,7 +146,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
 
       <div className="mx-5 border-t border-white/10" />
       <div className="px-4 pb-4 pt-6">
-        <p className="mb-3 px-3 text-[9px] font-bold uppercase tracking-[0.22em] text-white/35">
+        <p className="mb-3 px-3 text-[9px] font-bold uppercase tracking-[0.22em] text-white">
           Workspace
         </p>
         {navigation(mobileOpen)}
@@ -127,7 +155,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       <div className="mt-auto space-y-1 border-t border-white/10 p-4">
         <a
           href="/wanderworldz/"
-          className="flex items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-medium text-white/60 transition hover:bg-white/[0.07] hover:text-white"
+          className="flex items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-medium text-white transition hover:bg-white/[0.07] hover:text-white"
         >
           <Globe className="h-[18px] w-[18px] text-[#C5A46D]" />
           Public website
@@ -135,12 +163,12 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         <button
           type="button"
           onClick={onLogout}
-          className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-medium text-white/60 transition hover:bg-rose-400/10 hover:text-rose-200"
+          className="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-sm font-medium text-white transition hover:bg-rose-400/10 hover:text-rose-200"
         >
           <LogOut className="h-[18px] w-[18px]" />
           Sign out
         </button>
-        <p className="px-3.5 pt-3 text-[9px] tracking-wide text-white/30">
+        <p className="px-3.5 pt-3 text-[9px] tracking-wide text-white">
           WANDERWORLDZ · TRAVEL WITH INTENTION
         </p>
       </div>
@@ -167,7 +195,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 type="button"
                 aria-label="Close menu"
                 onClick={() => setMobileOpen(false)}
-                className="rounded-lg p-2 text-white/70 hover:bg-white/10 hover:text-white"
+                className="rounded-lg p-2 text-white hover:bg-white/10 hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -178,18 +206,18 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
       )}
 
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex min-h-[76px] items-center justify-between gap-4 border-b border-[#E8E2D6] bg-white/95 px-4 backdrop-blur-md sm:px-7 lg:px-10">
+        <header className="sticky top-0 z-30 flex min-h-[76px] items-center justify-between gap-4 border-b border-border bg-white/95 px-4 backdrop-blur-md sm:px-7 lg:px-10">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               aria-label="Open navigation"
               onClick={() => setMobileOpen(true)}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E8E2D6] text-[#142B3B] transition hover:border-[#C5A46D] lg:hidden"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-[#142B3B] transition hover:border-[#C5A46D] lg:hidden"
             >
               <Menu className="h-5 w-5" />
             </button>
             <div className="min-w-0">
-              <p className="hidden text-[9px] font-bold uppercase tracking-[0.2em] text-[#9A8054] sm:block">
+              <p className="hidden text-[9px] font-bold uppercase tracking-[0.2em] text-slate-700 sm:block">
                 Wanderworldz workspace
               </p>
               <h1 className="truncate font-display text-lg font-semibold text-[#142B3B] sm:mt-0.5 sm:text-xl">
@@ -198,16 +226,27 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-3 sm:gap-4">
+            {upcomingReminderCount > 0 && (
+              <button
+                type="button"
+                onClick={() => handleNavigation("bookings")}
+                aria-label={`${upcomingReminderCount} upcoming trip reminder${upcomingReminderCount === 1 ? "" : "s"}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#C5A46D] bg-[#142B3B] px-3 py-1.5 text-xs font-bold text-[#E4C98F] shadow-sm transition hover:bg-[#1E3B50]"
+              >
+                <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                <span>{upcomingReminderCount} Upcoming</span>
+              </button>
+            )}
             <AdminNotificationBell />
             <span className="hidden text-right sm:block">
-              <span className="block text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-400">
+              <span className="block text-[9px] font-semibold uppercase tracking-[0.16em] text-slate-700">
                 Welcome back
               </span>
               <span className="block max-w-40 truncate text-sm font-semibold text-[#142B3B]">
                 {accountName}
               </span>
             </span>
-            <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#E4D4B5] bg-[#142B3B] text-sm font-bold text-[#E4C98F]">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-border bg-[#142B3B] text-sm font-bold text-[#E4C98F]">
               {initials}
             </span>
           </div>

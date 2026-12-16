@@ -12,7 +12,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/PageShell";
 import { destinations } from "@/data/travel";
@@ -24,20 +24,31 @@ import {
   calculateCancellationRefund,
   getDaysBeforeTravel,
   getPaymentStatus,
-  transitionPaymentStatus,
   buildUpiLink,
   ADMIN_FOLLOW_UP_STORAGE_KEY,
   ADMIN_FOLLOW_UPS_CHANGED_EVENT,
   BOOKINGS_CHANGED_EVENT,
 } from "@/lib/booking-payments";
 import {
-  readCustomerBookings,
-  updateCustomerBooking,
   type CustomerBookingRecord,
 } from "@/lib/customer-bookings";
 import { createAdminNotification } from "@/lib/admin-notifications";
+import { saveRememberedCustomerDetails } from "@/lib/remembered-customer";
 import { useAdminSettings } from "@/lib/use-admin-settings";
 import { convertCurrency, useCurrency } from "@/lib/currency";
+import { canPayAdvance } from "@/lib/quotes";
+import { INR_PER_USD } from "@/lib/trip-estimate";
+import { supabase } from "@/lib/supabase";
+import { saveCustomerProfile } from "@/lib/customer-profile";
+import { loadBookingsForCurrentCustomer } from "@/lib/supabase-bookings";
+import {
+  acceptSupabaseBookingQuote,
+  markSupabaseBookingQuoteRead,
+  submitBookingCancellation,
+  submitBookingPaymentReference,
+} from "@/lib/supabase-bookings";
+import { TravelVibeField } from "@/components/TravelVibeField";
+import { buildTravelVibeBio } from "@/lib/travel-vibe";
 
 export const Route = createFileRoute("/trips")({
   head: () => ({
@@ -74,6 +85,38 @@ function Trips() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [bookings, setBookings] = useState<CustomerBookingRecord[]>([]);
+  const [customerUserEmail, setCustomerUserEmail] = useState("");
+  const [browserNotificationsEnabled, setBrowserNotificationsEnabled] = useState(false);
+  const browserNotificationsEnabledRef = useRef(false);
+  const previousQuoteVersions = useRef<Record<string, number> | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [accountMode, setAccountMode] = useState<"signIn" | "create">("signIn");
+  const [accountName, setAccountName] = useState("");
+  const [accountEmail, setAccountEmail] = useState("");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [selectedVibes, setSelectedVibes] = useState<string[]>([]);
+  const [vibeNote, setVibeNote] = useState("");
+  const toggleVibe = (vibe: string) => {
+    setSelectedVibes((current) =>
+      current.includes(vibe) ? current.filter((item) => item !== vibe) : [...current, vibe],
+    );
+  };
+  const [authFieldErrors, setAuthFieldErrors] = useState<Partial<Record<"name" | "email" | "password", string>>>({});
+  const [authValidationSummary, setAuthValidationSummary] = useState<string[]>([]);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+  const accountNameRef = useRef<HTMLInputElement>(null);
+  const accountEmailRef = useRef<HTMLInputElement>(null);
+  const accountPasswordRef = useRef<HTMLInputElement>(null);
+  const clearAuthFieldError = (field: "name" | "email" | "password") => {
+    setAuthFieldErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+    const label = { name: "Full Name", email: "Email", password: "Password" }[field];
+    setAuthValidationSummary((current) => current.filter((item) => item !== label));
+  };
   const [adminFollowUps, setAdminFollowUps] = useState<Record<string, { status: string }>>({});
   const [bookingError, setBookingError] = useState("");
   const [references, setReferences] = useState<Record<string, string>>({});
@@ -93,44 +136,155 @@ function Trips() {
   const { money } = useCurrency();
 
   useEffect(() => {
-    const refresh = () => {
+    let active = true;
+    const refresh = async () => {
       try {
-        setBookings(readCustomerBookings());
+        if (!supabase) throw new Error("Supabase is not configured.");
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        const sessionEmail = sessionData.session?.user.email ?? "";
+        if (!sessionEmail) {
+          if (active) {
+            setCustomerUserEmail("");
+            setBookings([]);
+            setAuthLoading(false);
+          }
+          return;
+        }
+        const remoteBookings = await loadBookingsForCurrentCustomer();
+        if (active) {
+          const nextQuoteVersions = Object.fromEntries(
+            (remoteBookings ?? []).map((booking) => [booking.id, booking.quote?.version ?? 0]),
+          );
+          const previousVersions = previousQuoteVersions.current;
+          if (previousVersions && browserNotificationsEnabledRef.current && typeof Notification !== "undefined" && Notification.permission === "granted") {
+            for (const booking of remoteBookings ?? []) {
+              if (
+                booking.quote?.hasUnread &&
+                (booking.quote.version ?? 0) > (previousVersions[booking.id] ?? 0)
+              ) {
+                new Notification("New WanderWorld quote", {
+                  body: booking.quote.customerMessage || `A new quote is ready for your ${booking.destination} trip.`,
+                  tag: `wanderworld-quote-${booking.id}-${booking.quote.version}`,
+                });
+              }
+            }
+          }
+          previousQuoteVersions.current = nextQuoteVersions;
+          setCustomerUserEmail(sessionEmail);
+          setBookings(remoteBookings ?? []);
+        }
         const saved = window.localStorage.getItem(ADMIN_FOLLOW_UP_STORAGE_KEY);
         const parsed: unknown = saved ? JSON.parse(saved) : {};
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
           throw new Error("Saved admin booking follow-ups are invalid.");
         }
-        setAdminFollowUps(parsed as Record<string, { status: string }>);
-        setBookingError("");
+        if (active) {
+          setAdminFollowUps(parsed as Record<string, { status: string }>);
+          setBookingError("");
+          setAuthLoading(false);
+        }
       } catch (caught) {
-        setBookingError(
-          caught instanceof Error ? caught.message : "Could not load saved bookings.",
-        );
+        if (active) {
+          setBookingError(caught instanceof Error ? caught.message : "Could not load your bookings.");
+          setAuthLoading(false);
+        }
       }
     };
     const onStorage = (event: StorageEvent) => {
       if (
         event.key === null ||
-        event.key === "wwz_bookings" ||
         event.key === ADMIN_FOLLOW_UP_STORAGE_KEY
       ) {
         refresh();
       }
     };
     const onFocus = () => refresh();
-    refresh();
+    const pollId = window.setInterval(() => void refresh(), 30_000);
+    const subscription = supabase?.auth.onAuthStateChange(() => {
+      window.setTimeout(() => void refresh(), 0);
+    }).data.subscription;
+    let bookingChannel: ReturnType<NonNullable<typeof supabase>["channel"]> | null = null;
+    void supabase?.auth.getSession().then(({ data }) => {
+      const userId = data.session?.user.id;
+      if (!active || !userId || !supabase) return;
+      bookingChannel = supabase
+        .channel(`customer-bookings-${userId}`)
+        .on("postgres_changes", {
+          event: "*",
+          schema: "public",
+          table: "bookings",
+          filter: `user_id=eq.${userId}`,
+        }, () => void refresh())
+        .subscribe();
+    }).catch(() => {
+      // Polling remains available if Realtime is disabled for this table.
+    });
+    void refresh();
     window.addEventListener("storage", onStorage);
     window.addEventListener("focus", onFocus);
-    window.addEventListener(BOOKINGS_CHANGED_EVENT, refresh);
-    window.addEventListener(ADMIN_FOLLOW_UPS_CHANGED_EVENT, refresh);
+    window.addEventListener(BOOKINGS_CHANGED_EVENT, onFocus);
+    window.addEventListener(ADMIN_FOLLOW_UPS_CHANGED_EVENT, onFocus);
     return () => {
+      active = false;
+      window.clearInterval(pollId);
+      if (bookingChannel) void supabase?.removeChannel(bookingChannel);
+      subscription?.unsubscribe();
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("focus", onFocus);
-      window.removeEventListener(BOOKINGS_CHANGED_EVENT, refresh);
-      window.removeEventListener(ADMIN_FOLLOW_UPS_CHANGED_EVENT, refresh);
+      window.removeEventListener(BOOKINGS_CHANGED_EVENT, onFocus);
+      window.removeEventListener(ADMIN_FOLLOW_UPS_CHANGED_EVENT, onFocus);
     };
   }, []);
+
+  useEffect(() => {
+    const preferenceKey = `wwz_browser_notifications:${customerUserEmail.toLowerCase()}`;
+    const enabled =
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted" &&
+      window.localStorage.getItem(preferenceKey) !== "disabled";
+    browserNotificationsEnabledRef.current = enabled;
+    setBrowserNotificationsEnabled(enabled);
+  }, [customerUserEmail]);
+
+  const toggleBrowserNotifications = async () => {
+    if (browserNotificationsEnabled) {
+      window.localStorage.setItem(`wwz_browser_notifications:${customerUserEmail.toLowerCase()}`, "disabled");
+      browserNotificationsEnabledRef.current = false;
+      setBrowserNotificationsEnabled(false);
+      return;
+    }
+    if (typeof Notification === "undefined") {
+      setBookingError("This browser does not support desktop notifications. New quote badges will still appear in My Trips.");
+      return;
+    }
+    const permission = Notification.permission === "default"
+      ? await Notification.requestPermission()
+      : Notification.permission;
+    const enabled = permission === "granted";
+    if (enabled) {
+      window.localStorage.setItem(`wwz_browser_notifications:${customerUserEmail.toLowerCase()}`, "enabled");
+    }
+    browserNotificationsEnabledRef.current = enabled;
+    setBrowserNotificationsEnabled(enabled);
+    setBookingError(enabled ? "" : "Notifications were not enabled. You can still see new quote badges in My Trips.");
+  };
+
+  const markQuoteRead = async (booking: CustomerBookingRecord) => {
+    if (!booking.quote?.hasUnread) return;
+    try {
+      await markSupabaseBookingQuoteRead(booking);
+      setBookings((current) => current.map((item) => {
+        if (item.id !== booking.id || !item.quote) return item;
+        return { ...item, quote: { ...item.quote, hasUnread: false } };
+      }));
+      setBookingError("");
+    } catch (caught) {
+      setBookingError(caught instanceof Error
+        ? `Could not save the quote as read: ${caught.message}`
+        : "Could not save the quote as read.");
+    }
+  };
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -140,23 +294,26 @@ function Trips() {
     return () => media.removeEventListener("change", update);
   }, []);
 
-  const submitAdvanceReference = (booking: CustomerBookingRecord) => {
+  const submitAdvanceReference = async (booking: CustomerBookingRecord) => {
     const reference = references[booking.id]?.trim();
     if (!reference) {
       setBookingError("Enter the UTR / transaction reference number.");
+      return;
+    }
+    if (booking.quote?.status !== "accepted") {
+      setBookingError("Accept the current quote before submitting an advance.");
       return;
     }
     if (getPaymentStatus(booking) !== "advance_pending") {
       setBookingError("This booking is no longer waiting for an advance submission.");
       return;
     }
-    const submittedAt = new Date().toISOString();
-    updateCustomerBooking(booking.id, (current) => ({
-      ...current,
-      paymentStatus: transitionPaymentStatus(getPaymentStatus(current), "advance_submitted"),
-      advanceReference: reference,
-      advanceSubmittedAt: submittedAt,
-    }));
+    try {
+      await submitBookingPaymentReference(booking, reference);
+    } catch (caught) {
+      setBookingError(caught instanceof Error ? caught.message : "Could not submit your payment reference.");
+      return;
+    }
     setBookingError("");
     setReferences((current) => ({ ...current, [booking.id]: "" }));
     createAdminNotification({
@@ -168,7 +325,7 @@ function Trips() {
     toast.success("Payment submitted, waiting for verification.");
   };
 
-  const submitCancellationRequest = (booking: CustomerBookingRecord) => {
+  const submitCancellationRequest = async (booking: CustomerBookingRecord) => {
     if (!cancellationReason.trim() || !cancellationConfirmed) return;
     const daysBeforeTravel = getDaysBeforeTravel(booking.date);
     if (daysBeforeTravel < 0 || booking.status === "Cancelled") return;
@@ -180,16 +337,16 @@ function Trips() {
       paymentStatus: getPaymentStatus(booking),
     });
     const requestedAt = new Date().toISOString();
-    updateCustomerBooking(booking.id, (current) => ({
-      ...current,
-      cancellationRequest: {
-        requestedAt,
+    try {
+      await submitBookingCancellation(booking, {
+        reason: cancellationReason.trim(),
         daysBeforeTravel,
         ...refund,
-        reason: cancellationReason.trim(),
-        status: "requested",
-      },
-    }));
+      });
+    } catch (caught) {
+      setBookingError(caught instanceof Error ? caught.message : "Could not submit your cancellation request.");
+      return;
+    }
     createAdminNotification({
       kind: "cancellationRequests",
       title: "Cancellation requested",
@@ -224,6 +381,7 @@ function Trips() {
           paymentStatus: getPaymentStatus(cancellationBooking),
         })
       : null;
+  const unreadQuoteCount = bookings.filter((booking) => booking.quote?.hasUnread).length;
 
   const visible = trips.filter((trip) => filter === "all" || trip.status === filter);
   const visited = trips.filter((trip) => trip.status === "visited");
@@ -256,8 +414,177 @@ function Trips() {
     }, 350);
   };
 
+  const submitCustomerAuth = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nextErrors: Partial<Record<"name" | "email" | "password", string>> = {};
+    if (accountMode === "create" && accountName.trim().length < 2) {
+      nextErrors.name = "Please enter your full name.";
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail.trim())) {
+      nextErrors.email = "Please enter a valid email address.";
+    }
+    if (accountMode === "create" && accountPassword.length < 8) {
+      nextErrors.password = "Please enter a password with at least 8 characters.";
+    } else if (accountMode === "signIn" && !accountPassword) {
+      nextErrors.password = "Please enter your password to sign in.";
+    }
+    const order = ["name", "email", "password"] as const;
+    const invalidFields = order.filter((field) => nextErrors[field]);
+    setAuthFieldErrors(nextErrors);
+    setAuthValidationSummary(invalidFields.map((field) => ({ name: "Full Name", email: "Email", password: "Password" })[field]));
+    if (invalidFields.length > 0) {
+      const refs = { name: accountNameRef, email: accountEmailRef, password: accountPasswordRef };
+      const first = invalidFields[0];
+      window.setTimeout(() => {
+        const target = first ? refs[first].current : null;
+        target?.scrollIntoView({ behavior: "smooth", block: "center" });
+        target?.focus({ preventScroll: true });
+      }, 0);
+      return;
+    }
+    if (!supabase) {
+      setBookingError("Customer sign-in is not available right now.");
+      return;
+    }
+    setAuthSubmitting(true);
+    setBookingError("");
+    try {
+      if (accountMode === "create") {
+        const bio = buildTravelVibeBio(selectedVibes, vibeNote);
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: accountEmail.trim(),
+          password: accountPassword,
+          options: {
+            data: { full_name: accountName.trim(), bio },
+            emailRedirectTo: `${window.location.origin}/trips`,
+          },
+        });
+        if (signUpError) throw signUpError;
+        if (!data.session) {
+          setBookingError("Check your email to confirm your account, then sign in here to view your trips.");
+          return;
+        }
+      } else {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: accountEmail.trim(),
+          password: accountPassword,
+        });
+        if (signInError) throw new Error("Sign in failed. Check your email and password.");
+      }
+      const { data: authData } = await supabase.auth.getUser();
+      if (!authData.user?.email) throw new Error("Your customer session could not be verified.");
+      if (accountMode === "create") {
+        const bio = buildTravelVibeBio(selectedVibes, vibeNote);
+        await saveCustomerProfile(authData.user.id, { fullName: accountName, bio });
+      }
+      saveRememberedCustomerDetails({
+        name: accountName.trim(),
+        email: authData.user.email,
+      });
+      setCustomerUserEmail(authData.user.email);
+      setBookings((await loadBookingsForCurrentCustomer()) ?? []);
+      setAccountPassword("");
+      setBookingError("");
+    } catch (caught) {
+      setBookingError(caught instanceof Error ? caught.message : "Could not sign in. Try again.");
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const signOutCustomer = async () => {
+    await supabase?.auth.signOut();
+    setBookings([]);
+    setCustomerUserEmail("");
+  };
+
+  if (authLoading) {
+    return (
+      <PageShell eyebrow="Private customer account" title="My trips & travel history">
+        <p role="status" className="rounded-2xl border border-border bg-white p-6 text-sm font-medium text-foreground">
+          Checking your secure customer session…
+        </p>
+      </PageShell>
+    );
+  }
+
+  if (!customerUserEmail) {
+    return (
+      <PageShell eyebrow="Private customer account" title="My trips & travel history">
+        <section className="mx-auto max-w-lg rounded-3xl border border-border bg-white p-6 shadow-card sm:p-8">
+          <h2 className="font-display text-2xl font-semibold text-foreground">Sign in to view your bookings</h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Bookings are private to the signed-in account. Create an account when you make your first booking, or sign in to see your existing trips.
+          </p>
+          <div className="mt-5 flex gap-2" role="group" aria-label="Customer account action">
+            <button type="button" aria-pressed={accountMode === "signIn"} onClick={() => { setAccountMode("signIn"); clearAuthFieldError("name"); clearAuthFieldError("password"); }} className={`rounded-lg px-3 py-2 text-sm font-semibold ${accountMode === "signIn" ? "bg-primary text-primary-foreground" : "border border-border bg-white text-foreground"}`}>
+              Sign in
+            </button>
+            <button type="button" aria-pressed={accountMode === "create"} onClick={() => { setAccountMode("create"); clearAuthFieldError("password"); }} className={`rounded-lg px-3 py-2 text-sm font-semibold ${accountMode === "create" ? "bg-primary text-primary-foreground" : "border border-border bg-white text-foreground"}`}>
+              Create account
+            </button>
+          </div>
+          <form onSubmit={submitCustomerAuth} noValidate className="mt-5 space-y-4">
+            {accountMode === "create" && (
+              <>
+                <label className="block text-sm font-semibold text-foreground">
+                  Full name
+                  <input ref={accountNameRef} id="my-trips-name" aria-invalid={Boolean(authFieldErrors.name)} aria-describedby={authFieldErrors.name ? "my-trips-name-error" : undefined} autoComplete="name" value={accountName} onChange={(event) => { setAccountName(event.target.value); clearAuthFieldError("name"); }} className={`mt-1.5 w-full rounded-xl border bg-white px-4 py-3 text-sm ${authFieldErrors.name ? "border-red-600 ring-2 ring-red-600/15" : "border-border"}`} />
+                  {authFieldErrors.name && <span id="my-trips-name-error" role="alert" className="mt-1.5 block text-sm font-semibold text-red-700">{authFieldErrors.name}</span>}
+                </label>
+                <TravelVibeField
+                  idPrefix="my-trips"
+                  selectedVibes={selectedVibes}
+                  onToggleVibe={toggleVibe}
+                  note={vibeNote}
+                  onNoteChange={setVibeNote}
+                />
+              </>
+            )}
+            <label className="block text-sm font-semibold text-foreground">
+              Email
+              <input ref={accountEmailRef} id="my-trips-email" aria-invalid={Boolean(authFieldErrors.email)} aria-describedby={authFieldErrors.email ? "my-trips-email-error" : undefined} type="email" autoComplete="email" value={accountEmail} onChange={(event) => { setAccountEmail(event.target.value); clearAuthFieldError("email"); }} className={`mt-1.5 w-full rounded-xl border bg-white px-4 py-3 text-sm ${authFieldErrors.email ? "border-red-600 ring-2 ring-red-600/15" : "border-border"}`} />
+              {authFieldErrors.email && <span id="my-trips-email-error" role="alert" className="mt-1.5 block text-sm font-semibold text-red-700">{authFieldErrors.email}</span>}
+            </label>
+            <label className="block text-sm font-semibold text-foreground">
+              Password
+              <input ref={accountPasswordRef} id="my-trips-password" aria-invalid={Boolean(authFieldErrors.password)} aria-describedby={authFieldErrors.password ? "my-trips-password-error" : undefined} minLength={accountMode === "create" ? 8 : undefined} type="password" autoComplete={accountMode === "create" ? "new-password" : "current-password"} value={accountPassword} onChange={(event) => { setAccountPassword(event.target.value); clearAuthFieldError("password"); }} className={`mt-1.5 w-full rounded-xl border bg-white px-4 py-3 text-sm ${authFieldErrors.password ? "border-red-600 ring-2 ring-red-600/15" : "border-border"}`} />
+              {authFieldErrors.password && <span id="my-trips-password-error" role="alert" className="mt-1.5 block text-sm font-semibold text-red-700">{authFieldErrors.password}</span>}
+            </label>
+            {bookingError && <p role="alert" className="rounded-xl border border-destructive bg-destructive/10 p-3 text-sm font-medium text-destructive">{bookingError}</p>}
+            {authValidationSummary.length > 0 && <p role="alert" aria-live="assertive" className="rounded-xl border border-red-600 bg-red-50 p-3 text-sm font-semibold text-red-800">Please fill in the highlighted fields before continuing: {authValidationSummary.join(", ")}.</p>}
+            <button type="submit" disabled={authSubmitting} className="w-full rounded-xl bg-accent px-5 py-3 font-semibold text-accent-foreground disabled:opacity-70">
+              {authSubmitting ? "Please wait…" : accountMode === "create" ? "Create customer account" : "Sign in securely"}
+            </button>
+          </form>
+        </section>
+      </PageShell>
+    );
+  }
+
   return (
-    <PageShell eyebrow="Your WanderWorld story" title="My trips & travel history">
+    <PageShell eyebrow="Your WanderWorld story" title="My trips & travel history" unreadTripsCount={unreadQuoteCount}>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-white px-4 py-3">
+        <p className="text-sm font-medium text-foreground">Private bookings for <span className="font-semibold">{customerUserEmail}</span></p>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={browserNotificationsEnabled}
+            onClick={() => void toggleBrowserNotifications()}
+            className={`rounded-lg border px-3 py-2 text-sm font-semibold ${browserNotificationsEnabled ? "border-emerald-700 bg-emerald-50 text-emerald-900" : "border-primary bg-primary text-primary-foreground"}`}
+          >
+            {browserNotificationsEnabled ? "Notifications enabled" : "Enable Notifications"}
+          </button>
+          <button type="button" onClick={() => void signOutCustomer()} className="rounded-lg border border-border px-3 py-2 text-sm font-semibold text-foreground hover:bg-muted">
+            Sign out
+          </button>
+        </div>
+      </div>
+      {unreadQuoteCount > 0 && (
+        <p role="status" className="mb-5 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-bold text-red-900">
+          {unreadQuoteCount} New Quote Message{unreadQuoteCount === 1 ? "" : "s"} from Wanderworldz
+        </p>
+      )}
       {bookingError && (
         <p role="alert" className="mb-5 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
           {bookingError}
@@ -283,7 +610,10 @@ function Trips() {
             const isUpcoming = daysBeforeTravel >= 0 && booking.status !== "Cancelled";
             const canPay =
               isUpcoming &&
-              (followUpStatus === "Contacted" || followUpStatus === "Confirmed") &&
+              canPayAdvance(
+                booking.quote?.status ?? "none",
+                booking.quote?.status === "accepted",
+              ) &&
               paymentStatus === "advance_pending";
             const cancellation = booking.cancellationRequest;
             const canRequestCancellation =
@@ -295,7 +625,10 @@ function Trips() {
             const statusHistory =
               booking.statusHistory?.filter((item) => item.status === "Confirmed") ?? [];
             const confirmedAt = statusHistory[statusHistory.length - 1]?.at;
-            const upiAmountInRupees = convertCurrency(booking.advanceAmount ?? 0, "INR");
+            const upiAmountInRupees = convertCurrency(
+              booking.quote?.advanceAmount ?? booking.advanceAmount ?? 0,
+              "INR",
+            );
 
             return (
               <article
@@ -308,8 +641,12 @@ function Trips() {
                     <h3 className="mt-1 font-display text-xl">{booking.destination}</h3>
                     <p className="mt-1 text-sm text-muted-foreground">{booking.packageTitle}</p>
                   </div>
-                  <span className="rounded-full bg-accent/10 px-3 py-1 text-xs font-semibold text-accent">
-                    {followUpStatus}
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${booking.status === "Cancelled" ? "bg-red-100 text-red-900" : booking.status === "Completed" ? "bg-emerald-100 text-emerald-900" : "bg-accent/10 text-accent"}`}>
+                    {booking.status === "Cancelled"
+                      ? "Cancelled"
+                      : booking.status === "Completed"
+                        ? "Completed"
+                        : followUpStatus}
                   </span>
                 </div>
                 <div className="grid gap-3 text-sm sm:grid-cols-2">
@@ -357,6 +694,100 @@ function Trips() {
                     {paymentStatus === "advance_received" && " · Balance due after the trip"}
                   </p>
                 )}
+                {!booking.quote || booking.quote.status === "none" ? (
+                  <p className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
+                    We will contact you to confirm your meal preferences and final price.
+                  </p>
+                ) : (
+                  <section className="min-w-0 rounded-2xl border border-accent/30 bg-accent/5 p-4">
+                    {booking.quote.hasUnread && (
+                      <p className="mb-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm font-bold text-red-900">
+                        1 New Quote Message from Wanderworldz
+                      </p>
+                    )}
+                    <details
+                      onToggle={(event) => {
+                        if (event.currentTarget.open) void markQuoteRead(booking);
+                      }}
+                    >
+                      <summary className="cursor-pointer font-semibold text-foreground">
+                        {booking.quote.version > 1 ? "Your quote was updated" : "Your quote is ready"}
+                        {booking.quote.hasUnread && <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">New</span>}
+                      </summary>
+                      <div className="pt-3">
+                    <p className="mb-3 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-slate-900">
+                      {booking.quote.customerMessage || "Your WanderWorld quote is ready. Review the breakdown below."}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Quote version {booking.quote.version} ·{" "}
+                      {booking.mealPreference?.vegTravellers ?? 0} vegetarian /{" "}
+                      {booking.mealPreference?.nonVegTravellers ?? booking.guests} non-vegetarian
+                      travellers
+                    </p>
+                    <dl className="mt-3 space-y-1.5 text-xs">
+                      {(
+                        [
+                          ["Travel", booking.quote.breakdown.travel],
+                          ["Stay", booking.quote.breakdown.stay],
+                          ["Meals", booking.quote.breakdown.meals],
+                          ["Sightseeing", booking.quote.breakdown.sightseeing],
+                          ["Local transport", booking.quote.breakdown.localTransport],
+                          ...(booking.quote.breakdown.serviceCharge > 0
+                            ? [["Service charge", booking.quote.breakdown.serviceCharge] as [string, number]]
+                            : []),
+                        ] as [string, number][]
+                      ).map(([label, amount]) => (
+                        <div key={label} className="flex justify-between gap-3">
+                          <dt className="text-muted-foreground">{label}</dt>
+                          <dd>{money(amount / INR_PER_USD)}</dd>
+                        </div>
+                      ))}
+                      <div className="flex justify-between gap-3 border-t border-border pt-2 font-semibold">
+                        <dt>Total</dt>
+                        <dd>{money(booking.quote.totalAmount)}</dd>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <dt>Advance</dt>
+                        <dd>{money(booking.quote.advanceAmount)}</dd>
+                      </div>
+                      <div className="flex justify-between gap-3">
+                        <dt>Balance after the trip</dt>
+                        <dd>{money(booking.quote.balanceAmount)}</dd>
+                      </div>
+                    </dl>
+                    {booking.quote.status === "sent" ? (
+                      <label className="mt-3 flex items-start gap-2 text-sm font-medium">
+                        <input
+                          type="checkbox"
+                          required
+                          checked={false}
+                          onChange={async (event) => {
+                            if (!event.target.checked) return;
+                            try {
+                              await acceptSupabaseBookingQuote(booking);
+                              setBookingError("");
+                            } catch (caught) {
+                              setBookingError(caught instanceof Error ? caught.message : "Could not accept this quote.");
+                            }
+                          }}
+                          className="mt-0.5 h-4 w-4 shrink-0 accent-accent"
+                        />
+                        <span>I accept this quote</span>
+                      </label>
+                    ) : (
+                      <p className="mt-3 text-xs font-semibold text-emerald-900">
+                        Quote accepted. The advance payment panel is enabled below.
+                      </p>
+                    )}
+                    {booking.quote.status === "sent" && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        Accept this quote to enable advance payment.
+                      </p>
+                    )}
+                      </div>
+                    </details>
+                  </section>
+                )}
                 {followUpStatus === "Confirmed" && (
                   <p className="rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
                     Your booking is confirmed
@@ -367,7 +798,7 @@ function Trips() {
                   <div className="rounded-2xl border border-accent/30 bg-accent/5 p-4">
                     <h4 className="font-semibold">Pay advance</h4>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Send {money(booking.advanceAmount ?? 0)} to the UPI ID below, then enter your
+                      Send {money(booking.quote?.advanceAmount ?? booking.advanceAmount ?? 0)} to the UPI ID below, then enter your
                       UTR / transaction reference. Your booking is confirmed after we verify it.
                     </p>
                     {settings.upiId ? (
@@ -444,7 +875,7 @@ function Trips() {
                   </div>
                 )}
                 {paymentStatus === "advance_submitted" && (
-                  <p role="status" className="text-sm font-semibold text-amber-700">
+                  <p role="status" className="text-sm font-semibold text-amber-900">
                     Payment submitted, waiting for verification.
                   </p>
                 )}
@@ -630,7 +1061,7 @@ function Trips() {
                         {[1, 2, 3, 4, 5].map((star) => (
                           <Star
                             key={star}
-                            className={`h-4 w-4 ${star <= saved.rating ? "text-accent" : "text-muted-foreground/30"}`}
+                            className={`h-4 w-4 ${star <= saved.rating ? "text-accent" : "text-muted-foreground"}`}
                             fill={star <= saved.rating ? "currentColor" : "none"}
                           />
                         ))}
@@ -692,7 +1123,7 @@ function Trips() {
                   className="transition hover:scale-110"
                 >
                   <Star
-                    className={`h-8 w-8 ${star <= form.rating ? "text-accent" : "text-muted-foreground/30"}`}
+                    className={`h-8 w-8 ${star <= form.rating ? "text-accent" : "text-muted-foreground"}`}
                     fill={star <= form.rating ? "currentColor" : "none"}
                   />
                 </button>

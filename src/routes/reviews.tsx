@@ -33,7 +33,7 @@ function Stars({ n, onPick }: { n: number; onPick?: (n: number) => void }) {
           className={onPick ? "transition hover:scale-110" : ""}
         >
           <Star
-            className={`h-5 w-5 ${i <= n ? "text-accent" : "text-muted-foreground/40"}`}
+            className={`h-5 w-5 ${i <= n ? "text-accent" : "text-muted-foreground"}`}
             fill={i <= n ? "currentColor" : "none"}
           />
         </button>
@@ -127,7 +127,7 @@ function Reviews() {
                 >
                   <div>
                     <Stars n={r.rating} />
-                    <p className="mt-4 text-foreground/90">“{r.text}”</p>
+                    <p className="mt-4 text-foreground">“{r.text}”</p>
                   </div>
                   <div className="mt-5 flex items-end justify-between gap-3 border-t border-border pt-4">
                     <div>

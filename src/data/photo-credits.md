@@ -23,7 +23,7 @@
 | `mahabalipuram.jpg` | Mahabalipuram | `File:Mamallapuram, Shore Temple, India.jpg` | Vyacheslav Argenberg | CC BY 4.0 | https://commons.wikimedia.org/wiki/File:Mamallapuram,_Shore_Temple,_India.jpg |
 | `hyderabad.jpg` | Hyderabad | `File:Charminar in evening light.jpg` | Rashid Jorvee | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Charminar_in_evening_light.jpg |
 | `neermahal.jpg` | Neermahal | `File:Neermahal, Tripura Agartala, India.jpg` | Mr Nimai Debbarma | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Neermahal,_Tripura_Agartala,_India.jpg |
-| `valley-of-flowers.jpg` | Valley of Flowers | `File:Valley of flowers national park, Uttarakhand, India.jpg` | Rohit Sharma | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Valley_of_flowers_national_park,_Uttarakhand,_India.jpg |
+| `valley-of-flowers.jpg` | Valley of Flowers | `File:Valley of flowers national park, Uttarakhand, India 03 (edit).jpg` | Rohit Sharma (edited by UnpetitproleX) | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Valley_of_flowers_national_park,_Uttarakhand,_India_03_(edit).jpg |
 | `darjeeling.jpg` | Darjeeling | `File:Tea plantation Darjeeling.JPG` | Joydeep | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Tea_plantation_Darjeeling.JPG |
 | `swaraj-dweep.jpg` | Swaraj Dweep | `File:Havelock Island, Sandy lagoon, Andaman Islands.jpg` | Vyacheslav Argenberg | CC BY 4.0 | https://commons.wikimedia.org/wiki/File:Havelock_Island,_Sandy_lagoon,_Andaman_Islands.jpg |
 | `chandigarh-rock-garden.jpg` | Chandigarh Rock Garden | `File:Chandigarh Rock Garden 1.jpg` | Ijon | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Chandigarh_Rock_Garden_1.jpg |

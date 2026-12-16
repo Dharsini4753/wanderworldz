@@ -6,6 +6,13 @@ import {
   validateAdminSettings,
   type AdminSettings,
 } from "@/lib/booking-payments";
+import {
+  getPackageRates,
+  resetPackageRates,
+  savePackageRates,
+  validatePackageRates,
+} from "@/lib/package-rates-service";
+import { DEFAULT_PACKAGE_RATES, type PackageRates } from "@/data/package-rates";
 
 type SettingsTab = "general" | "payment" | "notifications";
 
@@ -22,6 +29,7 @@ export function AdminSettingsPanel({
   const [draft, setDraft] = useState<AdminSettings>(settings);
   const [tab, setTab] = useState<SettingsTab>("general");
   const [errors, setErrors] = useState<string[]>([]);
+  const [packageRates, setPackageRates] = useState<PackageRates>(() => getPackageRates());
 
   useEffect(() => setDraft(settings), [settings]);
 
@@ -32,10 +40,12 @@ export function AdminSettingsPanel({
   const save = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const validationErrors = validateAdminSettings(draft);
-    setErrors(validationErrors);
-    if (validationErrors.length) return;
+    const rateErrors = validatePackageRates(packageRates);
+    setErrors([...validationErrors, ...rateErrors]);
+    if (validationErrors.length || rateErrors.length) return;
     try {
       saveAdminSettings(draft);
+      savePackageRates(packageRates);
       onSaved("Settings saved successfully.");
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "Could not save your settings.";
@@ -51,17 +61,17 @@ export function AdminSettingsPanel({
   ];
 
   const input =
-    "mt-1.5 w-full min-w-0 rounded-xl border border-[#E8E2D6] bg-[#FBFAF7] px-3 py-2.5 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D]";
-  const label = "block text-xs font-semibold uppercase tracking-wide text-slate-500";
+    "mt-1.5 w-full min-w-0 rounded-xl border border-border bg-white px-3 py-2.5 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D]";
+  const label = "block text-xs font-semibold uppercase tracking-wide text-slate-700";
 
   return (
     <section className="space-y-5">
       <div>
-        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A8054]">
+        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
           Workspace preferences
         </p>
         <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">Settings</h1>
-        <p className="mt-2 text-sm text-slate-500">
+        <p className="mt-2 text-sm text-slate-700">
           Preferences and payment rules are saved locally in this browser.
         </p>
       </div>
@@ -81,7 +91,7 @@ export function AdminSettingsPanel({
             className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition ${
               tab === value
                 ? "bg-[#142B3B] text-white"
-                : "border border-[#E8E2D6] bg-white text-slate-600 hover:border-[#C5A46D]"
+                : "border border-border bg-white text-slate-600 hover:border-[#C5A46D]"
             }`}
           >
             {name}
@@ -89,12 +99,12 @@ export function AdminSettingsPanel({
         ))}
       </div>
       {settingsError && (
-        <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
+        <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">
           {settingsError}
         </p>
       )}
       {errors.length > 0 && (
-        <ul role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">
+        <ul role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900">
           {errors.map((error) => (
             <li key={error}>{error}</li>
           ))}
@@ -103,23 +113,26 @@ export function AdminSettingsPanel({
 
       {tab === "general" && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-[#D8CEBC] bg-[#F5F2EA] p-5">
+          <div className="rounded-2xl border border-border bg-[#F5F2EA] p-5">
             <h2 className="font-semibold text-[#142B3B]">Frontend demo workspace</h2>
             <p className="mt-1 text-sm leading-6 text-slate-600">
               Bookings, payment records, reminders and profile settings are stored in this browser.
               Payments and refunds are handled outside the site and recorded by an admin.
             </p>
+            <p className="mt-2 text-sm font-medium leading-6 text-slate-700">
+              OTP runs in demo mode. Real SMS OTP needs a backend and an SMS provider.
+            </p>
           </div>
-          <section className="rounded-2xl border border-[#E8E2D6] bg-white p-5 sm:p-6">
+          <section className="rounded-2xl border border-border bg-white p-5 sm:p-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#9A8054]">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-700">
                   Appearance
                 </p>
                 <h2 className="mt-1 font-display text-xl font-semibold text-[#142B3B]">
                   {theme === "dark" ? "Midnight luxury" : "Warm ivory"}
                 </h2>
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="mt-1 text-sm text-slate-700">
                   Choose the color theme for your dashboard workspace.
                 </p>
               </div>
@@ -140,7 +153,7 @@ export function AdminSettingsPanel({
                 />
               </button>
             </div>
-            <p role="status" aria-live="polite" className="mt-4 text-xs text-slate-500">
+            <p role="status" aria-live="polite" className="mt-4 text-xs text-slate-700">
               Active theme: {theme === "dark" ? "Dark (Deep Navy)" : "Light (Warm Ivory)"}
             </p>
           </section>
@@ -150,7 +163,7 @@ export function AdminSettingsPanel({
       {tab === "payment" && (
         <form
           onSubmit={save}
-          className="space-y-5 rounded-2xl border border-[#E8E2D6] bg-white p-5 sm:p-6"
+          className="space-y-5 rounded-2xl border border-border bg-white p-5 sm:p-6"
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <label className={label}>
@@ -214,7 +227,7 @@ export function AdminSettingsPanel({
             </label>
           </div>
           <fieldset>
-            <legend className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <legend className="text-xs font-semibold uppercase tracking-wide text-slate-700">
               Trip reminder days
             </legend>
             <div className="mt-2 flex flex-wrap gap-4">
@@ -248,15 +261,132 @@ export function AdminSettingsPanel({
               className={input}
             />
           </label>
-          <p className="text-xs leading-relaxed text-slate-500">
+          <p className="text-xs leading-relaxed text-slate-700">
             Payments and refunds are completed outside this website. Admins record received amounts
             manually.
           </p>
+          <section className="space-y-4 rounded-2xl border border-border bg-[#F5F2EA] p-4 sm:p-5">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-700">
+                Editable estimate defaults
+              </p>
+              <h2 className="mt-1 font-display text-xl font-semibold text-[#142B3B]">
+                Package rates (INR)
+              </h2>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {(["Budget", "Comfort", "Premium"] as const).map((tier) => (
+                <label key={tier} className={label}>
+                  {tier} veg meals per person / day
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    value={packageRates.vegMealsPerPersonPerDay[tier]}
+                    onChange={(event) =>
+                      setPackageRates((current) => ({
+                        ...current,
+                        vegMealsPerPersonPerDay: {
+                          ...current.vegMealsPerPersonPerDay,
+                          [tier]: Number(event.target.value),
+                        },
+                      }))
+                    }
+                    className={input}
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className={label}>
+                Non-veg premium (%)
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step={1}
+                  required
+                  value={packageRates.nonVegPremiumPercent}
+                  onChange={(event) =>
+                    setPackageRates((current) => ({
+                      ...current,
+                      nonVegPremiumPercent: Number(event.target.value),
+                    }))
+                  }
+                  className={input}
+                />
+              </label>
+              <label className={label}>
+                Sightseeing / entry tickets per person / day
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  required
+                  value={packageRates.sightseeingPerPersonPerDay}
+                  onChange={(event) =>
+                    setPackageRates((current) => ({
+                      ...current,
+                      sightseeingPerPersonPerDay: Number(event.target.value),
+                    }))
+                  }
+                  className={input}
+                />
+              </label>
+              <label className={label}>
+                Local vehicle per day
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  required
+                  value={packageRates.localVehiclePerDay}
+                  onChange={(event) =>
+                    setPackageRates((current) => ({
+                      ...current,
+                      localVehiclePerDay: Number(event.target.value),
+                    }))
+                  }
+                  className={input}
+                />
+              </label>
+              <label className={label}>
+                Service charge (%)
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step={1}
+                  required
+                  value={packageRates.serviceChargePercent}
+                  onChange={(event) =>
+                    setPackageRates((current) => ({
+                      ...current,
+                      serviceChargePercent: Number(event.target.value),
+                    }))
+                  }
+                  className={input}
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                resetPackageRates();
+                setPackageRates(DEFAULT_PACKAGE_RATES);
+                onSaved("Package rates reset to defaults.");
+              }}
+              className="rounded-xl border border-border bg-white px-4 py-2.5 text-sm font-semibold text-[#142B3B]"
+            >
+              Reset to defaults
+            </button>
+          </section>
           <button
             type="submit"
             className="rounded-xl bg-[#142B3B] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#203D52]"
           >
-            Save payment settings
+            Save payment and package rates
           </button>
         </form>
       )}
@@ -264,7 +394,7 @@ export function AdminSettingsPanel({
       {tab === "notifications" && (
         <form
           onSubmit={save}
-          className="space-y-5 rounded-2xl border border-[#E8E2D6] bg-white p-5 sm:p-6"
+          className="space-y-5 rounded-2xl border border-border bg-white p-5 sm:p-6"
         >
           <p className="text-sm leading-6 text-slate-600">
             Reminders appear inside the app and through WhatsApp links you send yourself. Automatic
@@ -277,11 +407,12 @@ export function AdminSettingsPanel({
                 ["advanceSubmitted", "Advance UTR submitted"],
                 ["cancellationRequests", "Cancellation requested"],
                 ["tripReminders", "Confirmed trip reminders"],
+                ["quoteSent", "Quote sent"],
               ] as const
             ).map(([key, title]) => (
               <label
                 key={key}
-                className="flex items-start gap-3 rounded-xl border border-[#EEE9DF] p-3 text-sm"
+                className="flex items-start gap-3 rounded-xl border border-border p-3 text-sm"
               >
                 <input
                   type="checkbox"

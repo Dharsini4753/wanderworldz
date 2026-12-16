@@ -3,14 +3,25 @@ import { ArrowRight, Heart, MapPin, Search, SlidersHorizontal, Star, X } from "l
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/PageShell";
+import { DestinationPhoto } from "@/components/DestinationPhoto";
 import { BestTimeBadges } from "@/components/BestTime";
-import { categories, destinations } from "@/data/travel";
-import { handleDestinationImageError } from "@/lib/destination-image";
+import { categories, destinations, type Destination } from "@/data/travel";
 import { filterDestinations, type DestinationSortOption } from "@/lib/destination-filters";
 import { useTravelState } from "@/lib/travel-state";
 import { recordDestinationWishlistAction } from "@/lib/wishlist-ranking";
 
 type DestinationSearch = { q?: string; category?: string; country?: string };
+
+function DestinationCardPhoto({ destination }: { destination: Destination }) {
+  return (
+    <DestinationPhoto
+      destination={destination}
+      loading="eager"
+      className="relative z-0 block h-full w-full object-cover opacity-100 transition duration-700 group-hover:scale-110"
+    />
+  );
+}
+
 export const Route = createFileRoute("/destinations/")({
   validateSearch: (search: Record<string, unknown>): DestinationSearch => ({
     ...(typeof search["q"] === "string" ? { q: search["q"] } : {}),
@@ -296,7 +307,7 @@ function Destinations() {
             return (
               <article
                 key={destination.id}
-                className="group overflow-hidden rounded-3xl bg-card shadow-card transition duration-500 hover:-translate-y-2 hover:shadow-elegant animate-fade-slide"
+                className="group overflow-hidden rounded-3xl bg-card shadow-card transition duration-500 hover:-translate-y-2 hover:shadow-elegant"
               >
                 <div className="relative aspect-[4/3] overflow-hidden">
                   <Link
@@ -304,14 +315,8 @@ function Destinations() {
                     params={{ id: destination.id }}
                     className="block h-full w-full"
                   >
-                    <img
-                      src={destination.image}
-                      alt={`${destination.name}, ${destination.country}`}
-                      loading="lazy"
-                      onError={handleDestinationImageError}
-                      className="h-full w-full object-cover transition duration-700 group-hover:scale-110"
-                    />
-                    <div className="absolute inset-0 bg-gradient-card" />
+                    <DestinationCardPhoto destination={destination} />
+                    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-2/3 bg-gradient-to-t from-slate-950/80 via-slate-950/25 to-transparent" />
                     <BestTimeBadges
                       destinationId={destination.id}
                       className="absolute left-4 top-4 z-10"
@@ -333,9 +338,9 @@ function Destinations() {
                   <Link
                     to="/destinations/$id"
                     params={{ id: destination.id }}
-                    className="absolute inset-x-5 bottom-4 text-hero-foreground"
+                    className="absolute inset-x-5 bottom-4 z-10 text-hero-foreground"
                   >
-                    <p className="flex items-center gap-1 text-xs text-hero-foreground/80">
+                    <p className="flex items-center gap-1 text-xs text-hero-foreground">
                       <MapPin className="h-3 w-3" />
                       {destination.country}
                     </p>

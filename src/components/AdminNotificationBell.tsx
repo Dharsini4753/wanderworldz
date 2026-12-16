@@ -43,7 +43,7 @@ export function AdminNotificationBell() {
         aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E8E2D6] bg-white text-[#142B3B] transition hover:border-[#C5A46D]"
+        className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border bg-white text-[#142B3B] transition hover:border-[#C5A46D]"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (
@@ -55,9 +55,9 @@ export function AdminNotificationBell() {
       {open && (
         <section
           aria-label="Notifications"
-          className="absolute right-0 top-full z-50 mt-2 w-[min(90vw,22rem)] overflow-hidden rounded-2xl border border-[#E8E2D6] bg-white shadow-xl"
+          className="absolute right-0 top-full z-50 mt-2 w-[min(90vw,22rem)] overflow-hidden rounded-2xl border border-border bg-white shadow-xl"
         >
-          <div className="flex items-center justify-between gap-3 border-b border-[#EEE9DF] px-4 py-3">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <h2 className="font-semibold text-[#142B3B]">Notifications</h2>
             {unreadCount > 0 && (
               <button
@@ -74,7 +74,7 @@ export function AdminNotificationBell() {
                     );
                   }
                 }}
-                className="text-xs font-semibold text-[#80683F] hover:underline"
+                className="text-xs font-semibold text-slate-700 hover:underline"
               >
                 Mark all read
               </button>
@@ -82,11 +82,11 @@ export function AdminNotificationBell() {
           </div>
           <div className="max-h-[65vh] overflow-y-auto p-2">
             {error ? (
-              <p role="alert" className="p-4 text-sm text-rose-700">
+              <p role="alert" className="p-4 text-sm text-rose-900">
                 {error}
               </p>
             ) : notifications.length === 0 ? (
-              <p className="p-4 text-sm text-slate-500">No notifications yet.</p>
+              <p className="p-4 text-sm text-slate-700">No notifications yet.</p>
             ) : (
               notifications.map((notification) => (
                 <article
@@ -95,7 +95,7 @@ export function AdminNotificationBell() {
                 >
                   <div className="flex items-start gap-2">
                     {!notification.readAt && (
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#80683F]" />
+                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
                     )}
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[#142B3B]">{notification.title}</p>
@@ -104,7 +104,7 @@ export function AdminNotificationBell() {
                       </p>
                       <time
                         dateTime={notification.createdAt}
-                        className="mt-1 block text-[10px] text-slate-400"
+                        className="mt-1 block text-[10px] text-slate-700"
                       >
                         {new Date(notification.createdAt).toLocaleString()}
                       </time>

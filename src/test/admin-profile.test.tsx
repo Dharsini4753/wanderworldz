@@ -63,7 +63,11 @@ describe("Admin My Profile tab", () => {
 
     expect(screen.getByText("Enter your full name.")).toBeInTheDocument();
     expect(screen.getByText("Enter a valid email address.")).toBeInTheDocument();
-    expect(screen.getByText("Enter a valid phone number with 7 to 15 digits.")).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole("alert")
+        .some((alert) => /10-digit indian mobile number/i.test(alert.textContent ?? "")),
+    ).toBe(true);
     await waitFor(() => {
       expect(JSON.parse(window.localStorage.getItem("wwz_profile") ?? "{}").name).toBe("Dharsini");
     });
@@ -77,8 +81,11 @@ describe("Admin My Profile tab", () => {
     fireEvent.change(screen.getByLabelText(/email address/i), {
       target: { value: "new@example.com" },
     });
+    fireEvent.change(screen.getByLabelText(/country calling code/i), {
+      target: { value: "US" },
+    });
     fireEvent.change(screen.getByLabelText(/phone number/i), {
-      target: { value: "+1 (415) 555-0132" },
+      target: { value: "4155550132" },
     });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
@@ -89,7 +96,8 @@ describe("Admin My Profile tab", () => {
       expect(JSON.parse(window.localStorage.getItem("wwz_profile") ?? "{}")).toMatchObject({
         name: "New Traveler",
         email: "new@example.com",
-        phone: "+1 (415) 555-0132",
+        phone: "+14155550132",
+        phoneCountryCode: "US",
       });
     });
   });
@@ -119,7 +127,7 @@ describe("Admin My Profile tab", () => {
 
     expect(screen.getByLabelText(/full name/i)).toHaveValue("Dharsini");
     expect(screen.getByLabelText(/email address/i)).toHaveValue("dharsini@wanderworldz.com");
-    expect(screen.getByLabelText(/phone number/i)).toHaveValue("+1 415 555 0100");
+    expect(screen.getByLabelText(/phone number/i)).toHaveValue("4155550100");
     await waitFor(() => {
       expect(JSON.parse(window.localStorage.getItem("wwz_profile") ?? "{}")).toMatchObject({
         name: "Dharsini",

@@ -18,11 +18,17 @@ import { PageShell } from "@/components/PageShell";
 import { BestTimeStrip } from "@/components/BestTime";
 import { buildWhatsAppUrl } from "@/components/WhatsAppButton";
 import { destinations, type Destination } from "@/data/travel";
+import { origins } from "@/data/origins";
+import { TripCustomisation, defaultTripPlanSelection } from "@/components/TripCustomisation";
 import { handleDestinationImageError } from "@/lib/destination-image";
 import { getJourneyDetail } from "@/data/journeys";
 import { buildItinerary } from "@/lib/itinerary";
 import { useTravelState } from "@/lib/travel-state";
 import { recordDestinationWishlistAction } from "@/lib/wishlist-ranking";
+import { useCurrency } from "@/lib/currency";
+import { distanceKm } from "@/lib/cost";
+import type { TripPlanSelection } from "@/components/TripCustomisation";
+import { getTripDays } from "@/lib/trip-estimate";
 
 export const Route = createFileRoute("/destinations/$id")({
   loader: ({ params }) => destinations.find((destination) => destination.id === params.id) ?? null,
@@ -55,8 +61,11 @@ export const Route = createFileRoute("/destinations/$id")({
 
 function DestinationDetails() {
   const destination = Route.useLoaderData() as Destination | null;
-  const { favourites, toggleFavourite } = useTravelState();
-  const [customDays, setCustomDays] = useState<number>(destination?.days ?? 5);
+  const { favourites, toggleFavourite, passengers } = useTravelState();
+  const { money } = useCurrency();
+  const [selection, setSelection] = useState<TripPlanSelection>(() =>
+    defaultTripPlanSelection(passengers),
+  );
   const [checkedDays, setCheckedDays] = useState<number[]>([]);
   const [popping, setPopping] = useState(false);
 
@@ -75,7 +84,10 @@ function DestinationDetails() {
   }
 
   const journey = getJourneyDetail(destination);
-  const itinerary = buildItinerary(destination, customDays);
+  const tripDays = getTripDays(selection.nights);
+  const itinerary = buildItinerary(destination, tripDays);
+  const origin = origins[0]!;
+  const routeDistance = distanceKm(origin.coordinates, journey.coordinates);
   const saved = favourites.includes(destination.id);
 
   const handleToggleFav = () => {
@@ -157,7 +169,7 @@ function DestinationDetails() {
           </span>
         </div>
         <div className="flex flex-col justify-center p-7 sm:p-10">
-          <div className="flex items-center gap-4 text-sm text-hero-foreground/75">
+          <div className="flex items-center gap-4 text-sm text-hero-foreground">
             <span className="flex items-center gap-1">
               <Star className="h-4 w-4 text-accent" fill="currentColor" />
               {destination.rating} sample rating
@@ -167,37 +179,37 @@ function DestinationDetails() {
               {destination.days} days
             </span>
           </div>
-          <p className="mt-5 leading-relaxed text-hero-foreground/80">{journey.description}</p>
+          <p className="mt-5 leading-relaxed text-hero-foreground">{journey.description}</p>
           <dl className="mt-7 grid gap-4 text-sm sm:grid-cols-2">
             <div>
-              <dt className="text-hero-foreground/55">Best time to visit</dt>
+              <dt className="text-hero-foreground">Best time to visit</dt>
               <dd className="mt-1">
                 <BestTimeStrip destinationId={destination.id} />
               </dd>
             </div>
             <div>
-              <dt className="text-hero-foreground/55">Travel cost</dt>
+              <dt className="text-hero-foreground">Travel cost</dt>
               <dd className="mt-1">Based on your city, transport and passengers</dd>
             </div>
           </dl>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Link
               to="/plan"
-              search={{ destination: destination.id, days: customDays }}
+              search={{ destination: destination.id, nights: selection.nights }}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-full bg-accent px-6 py-3.5 font-semibold text-accent-foreground shadow-glow transition hover:scale-[1.02] active:scale-95"
             >
               Calculate travel cost <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
               to="/plan"
-              search={{ destination: destination.id, days: customDays, book: true }}
+              search={{ destination: destination.id, nights: selection.nights, book: true }}
               className="inline-flex flex-1 items-center justify-center gap-2 rounded-full border border-hero-foreground/25 px-5 py-3.5 text-sm font-semibold text-hero-foreground transition hover:border-accent hover:text-accent"
             >
               Book Now <ArrowRight className="h-4 w-4" />
             </Link>
             <a
               href={buildWhatsAppUrl(
-                `Hi WanderWorld! I'm interested in the ${customDays}-day ${destination.name} (${destination.country}) journey.`,
+                `Hi WanderWorld! I'm interested in the ${selection.nights}-night / ${tripDays}-day ${destination.name} (${destination.country}) journey.`,
               )}
               target="_blank"
               rel="noopener noreferrer"
@@ -207,7 +219,7 @@ function DestinationDetails() {
               Ask via WhatsApp
             </a>
           </div>
-          <p className="mt-3 text-xs text-hero-foreground/55">
+          <p className="mt-3 text-xs text-hero-foreground">
             Demo planning only. No payment or real reservation is made.
           </p>
         </div>
@@ -245,29 +257,7 @@ function DestinationDetails() {
               <p className="text-xs font-semibold uppercase tracking-[0.3em] text-accent">
                 Your journey, day by day
               </p>
-              <h2 className="mt-3 font-display text-4xl">Sample {customDays}-day itinerary</h2>
-            </div>
-            <div className="flex items-center gap-3 rounded-full border border-border bg-card px-4 py-2 text-sm shadow-card">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Days
-              </span>
-              <button
-                type="button"
-                aria-label="Fewer itinerary days"
-                onClick={() => setCustomDays((d) => Math.max(1, d - 1))}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-muted font-semibold transition hover:bg-accent hover:text-accent-foreground"
-              >
-                −
-              </button>
-              <span className="w-6 text-center font-semibold">{customDays}</span>
-              <button
-                type="button"
-                aria-label="More itinerary days"
-                onClick={() => setCustomDays((d) => Math.min(14, d + 1))}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-muted font-semibold transition hover:bg-accent hover:text-accent-foreground"
-              >
-                +
-              </button>
+              <h2 className="mt-3 font-display text-4xl">Sample {selection.nights}-night / {tripDays}-day itinerary</h2>
             </div>
           </div>
 
@@ -311,6 +301,19 @@ function DestinationDetails() {
         </section>
       </div>
 
+      <div className="mt-10">
+        <TripCustomisation
+          destinationId={destination.id}
+          destinationName={destination.name}
+          travellers={passengers}
+          distanceKm={routeDistance}
+          transport="train"
+          selection={selection}
+          onChange={setSelection}
+          money={money}
+        />
+      </div>
+
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-accent/10 p-6">
         <p className="flex items-center gap-2 text-sm">
           <CalendarDays className="h-5 w-5 text-accent" />
@@ -318,7 +321,7 @@ function DestinationDetails() {
         </p>
         <Link
           to="/plan"
-          search={{ destination: destination.id, days: customDays }}
+          search={{ destination: destination.id, nights: selection.nights }}
           className="inline-flex items-center gap-2 font-semibold text-accent hover:underline"
         >
           Open trip planner <ArrowRight className="h-4 w-4" />

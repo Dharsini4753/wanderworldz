@@ -9,7 +9,11 @@ export function buildItinerary(destination: Destination, days: number): Itinerar
   return Array.from({ length: total }, (_, index) => {
     const day = index + 1;
     if (day === 1) {
-      return { day, title: `Welcome to ${destination.name}`, detail: `Arrive, settle into your stay and enjoy an easy orientation walk with a welcome dinner. Your first taste of ${destination.country} is intentionally unhurried.` };
+      return {
+        day,
+        title: `Welcome to ${destination.name}`,
+        detail: "Arrive, check in at your stay, and use it as your base for the nearby places.",
+      };
     }
     if (day === total) {
       return { day, title: "A final morning & departure", detail: `Enjoy a relaxed breakfast, revisit a favourite corner and pick up any last keepsakes before your onward journey.` };
