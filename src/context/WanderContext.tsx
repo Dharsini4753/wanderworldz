@@ -174,6 +174,18 @@ function withSavedPhone(profile: StoredProfile): UserProfile {
   };
 }
 
+/**
+ * A visitor who is not signed in makes Supabase return `AuthSessionMissingError`
+ * from `getUser()`. That is the expected state, not a failure to report.
+ */
+function isAuthSessionMissing(
+  error: { name?: string; message?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  if (error.name === "AuthSessionMissingError") return true;
+  return /auth session missing/i.test(error.message ?? "");
+}
+
 function loadSavedBookings(): Booking[] {
   if (!canUseStorage()) return [];
   try {
@@ -258,7 +270,9 @@ export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!supabase) return;
       const { data: authData, error: authError } = await supabase.auth.getUser();
       if (authError) {
-        console.error("Supabase profile session lookup failed", authError);
+        if (!isAuthSessionMissing(authError)) {
+          console.error("Supabase profile session lookup failed", authError);
+        }
         return;
       }
       if (!authData.user) return;

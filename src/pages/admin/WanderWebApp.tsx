@@ -266,6 +266,8 @@ type ProfileErrors = {
 type AdminTheme = "light" | "dark";
 
 const ADMIN_THEME_STORAGE_KEY = "wwz_admin_theme";
+/** Shown in place of an administrator phone number until one is entered. */
+const ADMIN_FALLBACK_PHONE = "+919842173650";
 const ADMIN_FOLLOW_UP_STATUSES: AdminFollowUpStatus[] = [
   "Pending Follow-up",
   "Contacted",
@@ -844,7 +846,9 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     event.preventDefault();
     const name = profileDraft.name.trim();
     const email = profileDraft.email.trim();
-    const phoneValidation = validatePhone(profileDraft.phoneCountryCode, profileDraft.phone);
+    // An empty number falls back to the default admin line rather than failing.
+    const phoneInput = profileDraft.phone.trim() || ADMIN_FALLBACK_PHONE;
+    const phoneValidation = validatePhone(profileDraft.phoneCountryCode, phoneInput);
     const errors: ProfileErrors = {};
 
     if (!name) errors.name = "Enter your full name.";
@@ -857,7 +861,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       return;
     }
 
-    const phone = toE164(profileDraft.phoneCountryCode, profileDraft.phone);
+    const phone = toE164(profileDraft.phoneCountryCode, phoneInput);
     const updatedProfile = {
       ...profileDraft,
       name,
@@ -3241,7 +3245,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                     </p>
                     <p className="flex items-start gap-3 text-slate-600">
                       <Phone className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
-                      {formatForDisplay(userProfile.phone)}
+                      {formatForDisplay(userProfile.phone.trim() || ADMIN_FALLBACK_PHONE)}
                     </p>
                   </div>
                 </section>
@@ -3323,8 +3327,10 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                       <PhoneInput
                         id="profile-phone"
                         value={
-                          readStoredPhone(profileDraft.phone, profileDraft.phoneCountryCode)
-                            .nationalNumber
+                          readStoredPhone(
+                            profileDraft.phone.trim() || ADMIN_FALLBACK_PHONE,
+                            profileDraft.phoneCountryCode,
+                          ).nationalNumber
                         }
                         countryCode={profileDraft.phoneCountryCode}
                         disabled={!isProfileEditing}
@@ -3347,19 +3353,6 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                         {profileErrors.phone}
                       </p>
                     )}
-                  </div>
-                  <div>
-                    <label htmlFor="profile-bio" className="text-sm font-semibold text-slate-700">
-                      About you
-                    </label>
-                    <textarea
-                      id="profile-bio"
-                      rows={4}
-                      value={isProfileEditing ? profileDraft.bio : userProfile.bio}
-                      onChange={(event) => updateProfileDraft("bio", event.target.value)}
-                      disabled={!isProfileEditing}
-                      className="mt-2 w-full resize-y rounded-xl border border-border bg-white px-4 py-3 text-sm text-[#142B3B] outline-none focus:border-[#C5A46D] focus:ring-4 focus:ring-[#C5A46D]/15 disabled:cursor-not-allowed disabled:text-slate-700"
-                    />
                   </div>
                 </div>
                 {isProfileEditing && (

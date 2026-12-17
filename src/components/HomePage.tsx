@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Search,
   MapPin,
@@ -16,15 +16,16 @@ import {
   Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { categories, destinations, featuredDestinations, trending, gems, destinationCatalog } from "@/data/travel";
+import { categories, destinations, featuredDestinations, trending, gems, destinationCatalog, type Destination } from "@/data/travel";
 import { countries } from "@/data/places";
 import { BestTimeBadges } from "@/components/BestTime";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { MoreMenu } from "@/components/MoreMenu";
 import { SiteFooter } from "@/components/SiteFooter";
+import { TravelVibeField } from "@/components/TravelVibeField";
 import { useTravelState } from "@/lib/travel-state";
 import { useWander } from "@/context/WanderContext";
-import { matchDestinationsForVibe } from "@/lib/travel-vibe";
+import { buildTravelVibeBio, matchDestinationsForVibe } from "@/lib/travel-vibe";
 import { recordDestinationWishlistAction } from "@/lib/wishlist-ranking";
 
 export const homeHead = () => ({
@@ -79,10 +80,31 @@ export function HomePage() {
   } = useTravelState();
 
   const { userProfile } = useWander();
-  const vibeRecommendations = useMemo(() => {
-    if (!userProfile?.bio?.trim()) return [];
-    return matchDestinationsForVibe(userProfile.bio, destinationCatalog, 4);
-  }, [userProfile?.bio]);
+  const [vibeSelection, setVibeSelection] = useState<string[]>([]);
+  const [vibeNote, setVibeNote] = useState("");
+
+  // Picking a vibe here takes over from the saved profile bio straight away,
+  // so the strip reacts while the visitor is still choosing.
+  const activeVibeBio = useMemo(() => {
+    const picked = buildTravelVibeBio(vibeSelection, vibeNote).trim();
+    return picked || userProfile?.bio?.trim() || "";
+  }, [vibeSelection, vibeNote, userProfile?.bio]);
+  const vibeRecommendations = useMemo(
+    () =>
+      activeVibeBio ? matchDestinationsForVibe(activeVibeBio, destinationCatalog, 6) : [],
+    [activeVibeBio],
+  );
+  const toggleVibe = (vibe: string) =>
+    setVibeSelection((current) =>
+      current.includes(vibe) ? current.filter((item) => item !== vibe) : [...current, vibe],
+    );
+
+  // Only loop the strip when there is enough to scroll; otherwise the list is
+  // shorter than the viewport and a second copy would just look duplicated.
+  const stripDestinations =
+    vibeRecommendations.length > 2
+      ? [...vibeRecommendations, ...vibeRecommendations]
+      : vibeRecommendations;
 
   const savedCount = favourites.length + savedExplorePlaces.length;
   const averageReviewRating =
@@ -400,103 +422,67 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Recommended for Your Travel Vibe */}
-      {userProfile?.bio?.trim() && vibeRecommendations.length > 0 && (
-        <section id="vibe-recommendations" className="mx-auto max-w-7xl scroll-mt-24 px-6 pt-20">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-6 w-6 text-accent animate-pulse" />
-              <SectionTitle eyebrow="Personalized" title="Recommended for Your Travel Vibe" />
+      {/* Travel vibe picker + auto-scrolling recommendations */}
+      <section id="vibe-recommendations" className="mx-auto max-w-7xl scroll-mt-24 px-6 pt-20">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-6 w-6 text-accent animate-pulse" />
+            <SectionTitle eyebrow="Personalized" title="Recommended for your travel vibe" />
+          </div>
+          <p className="max-w-md text-sm text-muted-foreground">
+            {activeVibeBio ? (
+              <>
+                Matched to{" "}
+                <span className="font-medium italic text-foreground">
+                  &ldquo;{activeVibeBio}&rdquo;
+                </span>
+              </>
+            ) : (
+              "Pick your trip styles and we will line up destinations that fit."
+            )}
+          </p>
+        </div>
+
+        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] lg:items-start">
+          <TravelVibeField
+            idPrefix="home-travel-vibe"
+            selectedVibes={vibeSelection}
+            onToggleVibe={toggleVibe}
+            note={vibeNote}
+            onNoteChange={setVibeNote}
+          />
+
+          {vibeRecommendations.length > 0 ? (
+            <div className="min-w-0">
+              <AutoScrollTrack active={vibeRecommendations.length > 2}>
+                {stripDestinations.map((d, index) => (
+                  <VibeDestinationCard
+                    key={`${d.id}-${index}`}
+                    destination={d}
+                    duplicate={index >= vibeRecommendations.length}
+                    saved={favourites.includes(d.id)}
+                    popping={poppingId === d.id}
+                    onToggle={() => handleToggleFav(d.id, d.name)}
+                  />
+                ))}
+              </AutoScrollTrack>
+              <p aria-live="polite" className="mt-3 text-xs text-muted-foreground">
+                {vibeRecommendations.length}{" "}
+                {vibeRecommendations.length === 1 ? "destination matches" : "destinations match"}{" "}
+                this vibe
+              </p>
             </div>
-            <p className="text-sm text-muted-foreground max-w-md">
-              Tailored to your bio: <span className="italic font-medium text-foreground">&ldquo;{userProfile.bio}&rdquo;</span>
-            </p>
-          </div>
-          <div className="mt-8 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
-            {vibeRecommendations.map((d) => {
-              const saved = favourites.includes(d.id);
-              return (
-                <article
-                  key={d.id}
-                  className="group relative overflow-hidden rounded-3xl bg-card shadow-card transition-all duration-500 hover:-translate-y-2 hover:shadow-elegant animate-fade-slide"
-                >
-                  <div className="relative aspect-[4/5] overflow-hidden">
-                    <Link
-                      to="/destinations/$id"
-                      params={{ id: d.id }}
-                      className="block h-full w-full"
-                    >
-                      {d.image ? (
-                        <img
-                          src={d.image}
-                          alt={`${d.name}, ${d.country}`}
-                          onError={(event) => event.currentTarget.remove()}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
-                        />
-                      ) : (
-                        <div className="h-full w-full bg-gradient-to-br from-slate-200 to-slate-100" aria-label={`No photo for ${d.name}`} />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-card" />
-                    </Link>
-                    <button
-                      type="button"
-                      aria-label={`${saved ? "Remove" : "Save"} ${d.name}`}
-                      onClick={() => handleToggleFav(d.id, d.name)}
-                      className={`glass absolute right-4 top-4 rounded-full p-2.5 text-hero-foreground transition hover:scale-110 active:scale-95 ${
-                        poppingId === d.id ? "animate-heart-pop" : ""
-                      }`}
-                    >
-                      <Heart
-                        className={`h-4 w-4 transition-colors ${saved ? "text-accent" : ""}`}
-                        fill={saved ? "currentColor" : "none"}
-                      />
-                    </button>
-                    <span className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-xs text-hero-foreground">
-                      {d.category}
-                    </span>
-                    <BestTimeBadges destinationId={d.id} className="absolute left-4 top-12 z-10" />
-                    <Link
-                      to="/destinations/$id"
-                      params={{ id: d.id }}
-                      className="absolute inset-x-0 bottom-0 p-5 text-hero-foreground"
-                    >
-                      <div className="flex items-center gap-1 text-xs text-hero-foreground">
-                        <MapPin className="h-3 w-3" />
-                        {d.country}
-                      </div>
-                      <h3 className="font-display text-2xl">{d.name}</h3>
-                      <div className="mt-2 flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-1">
-                          <Star className="h-4 w-4 text-accent" fill="currentColor" />
-                          {d.rating}
-                        </span>
-                        <span>{d.days} days</span>
-                      </div>
-                    </Link>
-                  </div>
-                  <div className="flex items-center justify-between px-5 py-4 text-sm font-semibold">
-                    <Link
-                      to="/plan"
-                      search={{ destination: d.id }}
-                      className="text-xs text-muted-foreground transition hover:text-accent"
-                    >
-                      Plan &rarr;
-                    </Link>
-                    <Link
-                      to="/destinations/$id"
-                      params={{ id: d.id }}
-                      className="text-xs text-accent transition hover:underline"
-                    >
-                      Explore &rarr;
-                    </Link>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
-      )}
+          ) : (
+            <div className="flex min-h-[260px] flex-col justify-center rounded-3xl border border-dashed border-border px-6 py-10 text-center">
+              <p className="font-display text-2xl">No matches yet</p>
+              <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
+                Choose a travel style, or add a short note such as &ldquo;waterfalls, quiet
+                beaches&rdquo;, and matching destinations appear here.
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
 
       {/* Categories */}
       <section id="categories" className="mx-auto max-w-7xl scroll-mt-24 px-6 pt-24">
@@ -766,6 +752,168 @@ export function HomePage() {
 
       <SiteFooter />
     </div>
+  );
+}
+
+/**
+ * Horizontal strip that drifts on its own. It pauses on hover, keyboard focus
+ * and touch so the cards stay readable and manual scrolling still works.
+ */
+function AutoScrollTrack({ active, children }: { active: boolean; children: React.ReactNode }) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const pausedRef = useRef(false);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || !active) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
+
+    let frame = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const delta = Math.min(now - last, 64);
+      last = now;
+      if (!pausedRef.current) {
+        // The list is rendered twice, so half the track width is one full loop.
+        const half = track.scrollWidth / 2;
+        if (half > 0) {
+          track.scrollLeft += delta * 0.045;
+          if (track.scrollLeft >= half) track.scrollLeft -= half;
+        }
+      }
+      frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frame);
+  }, [active]);
+
+  const pause = () => {
+    pausedRef.current = true;
+  };
+  const resume = () => {
+    pausedRef.current = false;
+  };
+
+  return (
+    <div
+      ref={trackRef}
+      role="region"
+      aria-label="Recommended destinations"
+      tabIndex={0}
+      onMouseEnter={pause}
+      onMouseLeave={resume}
+      onFocusCapture={pause}
+      onBlurCapture={resume}
+      onTouchStart={pause}
+      onTouchEnd={resume}
+      className="flex gap-5 overflow-x-auto pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {children}
+    </div>
+  );
+}
+
+function VibeDestinationCard({
+  destination: d,
+  duplicate,
+  saved,
+  popping,
+  onToggle,
+}: {
+  destination: Destination;
+  duplicate: boolean;
+  saved: boolean;
+  popping: boolean;
+  onToggle: () => void;
+}) {
+  // The second pass exists only to make the loop seamless, so it stays out of
+  // the accessibility tree and the tab order.
+  const tabIndex = duplicate ? -1 : undefined;
+  return (
+    <article
+      aria-hidden={duplicate ? true : undefined}
+      className="group relative w-[248px] shrink-0 overflow-hidden rounded-3xl bg-card shadow-card transition duration-500 hover:-translate-y-1.5 hover:shadow-elegant"
+    >
+      <div className="relative aspect-[4/5] overflow-hidden">
+        <Link
+          to="/destinations/$id"
+          params={{ id: d.id }}
+          tabIndex={tabIndex}
+          className="block h-full w-full"
+        >
+          {d.image ? (
+            <img
+              src={d.image}
+              alt={duplicate ? "" : `${d.name}, ${d.country}`}
+              onError={(event) => event.currentTarget.remove()}
+              loading="lazy"
+              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
+            />
+          ) : (
+            <div
+              className="h-full w-full bg-gradient-to-br from-slate-200 to-slate-100"
+              aria-label={duplicate ? undefined : `No photo for ${d.name}`}
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-card" />
+        </Link>
+        {!duplicate && (
+          <button
+            type="button"
+            aria-label={`${saved ? "Remove" : "Save"} ${d.name}`}
+            onClick={onToggle}
+            className={`glass absolute right-4 top-4 rounded-full p-2.5 text-hero-foreground transition hover:scale-110 active:scale-95 ${
+              popping ? "animate-heart-pop" : ""
+            }`}
+          >
+            <Heart
+              className={`h-4 w-4 transition-colors ${saved ? "text-accent" : ""}`}
+              fill={saved ? "currentColor" : "none"}
+            />
+          </button>
+        )}
+        <span className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-xs text-hero-foreground">
+          {d.category}
+        </span>
+        <Link
+          to="/destinations/$id"
+          params={{ id: d.id }}
+          tabIndex={tabIndex}
+          className="absolute inset-x-0 bottom-0 p-4 text-hero-foreground"
+        >
+          <div className="flex items-center gap-1 text-xs">
+            <MapPin className="h-3 w-3" />
+            {d.country}
+          </div>
+          <h3 className="font-display text-xl">{d.name}</h3>
+          <div className="mt-1.5 flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1">
+              <Star className="h-3.5 w-3.5 text-accent" fill="currentColor" />
+              {d.rating}
+            </span>
+            <span>{d.days} days</span>
+          </div>
+        </Link>
+      </div>
+      <div className="flex items-center justify-between px-4 py-3 text-xs font-semibold">
+        <Link
+          to="/plan"
+          search={{ destination: d.id }}
+          tabIndex={tabIndex}
+          className="text-muted-foreground transition hover:text-accent"
+        >
+          Plan
+        </Link>
+        <Link
+          to="/destinations/$id"
+          params={{ id: d.id }}
+          tabIndex={tabIndex}
+          className="text-accent transition hover:underline"
+        >
+          Explore &rarr;
+        </Link>
+      </div>
+    </article>
   );
 }
 
