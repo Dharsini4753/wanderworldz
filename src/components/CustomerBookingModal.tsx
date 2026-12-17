@@ -407,11 +407,27 @@ export function CustomerBookingModal({
 
       if (!activeSession) throw new Error("Sign in to your customer account before booking.");
 
+      const vibeBio = buildTravelVibeBio(vibeSelection, vibeNote).trim();
+
       await saveCustomerProfile(activeSession.user.id, {
         fullName: details.name,
         phone: e164Phone,
         phoneCountryCode: details.phoneCountryCode,
+        ...(vibeBio ? { bio: vibeBio } : {}),
       });
+
+      if (vibeBio) {
+        // Kept in this browser for instant recommendations, and mirrored onto
+        // the profile row so the home page matches on another device too.
+        writeStoredTravelVibe({ vibes: vibeSelection, note: vibeNote, bio: vibeBio });
+        const { error: bioError } = await supabase
+          .from("profiles")
+          .update({ bio: vibeBio })
+          .eq("id", activeSession.user.id);
+        if (bioError) {
+          console.error("Could not save the travel vibe to the profile", bioError);
+        }
+      }
 
       const customerDetails = {
         name: details.name.trim(),

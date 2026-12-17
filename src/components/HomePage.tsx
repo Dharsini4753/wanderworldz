@@ -22,7 +22,6 @@ import { BestTimeBadges } from "@/components/BestTime";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { MoreMenu } from "@/components/MoreMenu";
 import { SiteFooter } from "@/components/SiteFooter";
-import { TravelVibeField } from "@/components/TravelVibeField";
 import { useTravelState } from "@/lib/travel-state";
 import { useWander } from "@/context/WanderContext";
 import { buildTravelVibeBio, matchDestinationsForVibe } from "@/lib/travel-vibe";
@@ -58,44 +57,30 @@ const links = [
 ] as const;
 
 /**
- * Travel vibe is written by CustomerBookingModal and by the picker on this page,
- * so the recommendation strip stays personalised across pages. Key and shape are
- * kept in sync with CustomerBookingModal.tsx.
+ * The travel vibe is captured in CustomerBookingModal, which writes this entry
+ * alongside the Supabase profile. Key and shape are kept in sync there.
  */
 const TRAVEL_VIBE_STORAGE_KEY = "wwz_travel_vibe";
 
-type StoredTravelVibe = { vibes: string[]; note: string; bio: string };
-
-function readStoredTravelVibe(): StoredTravelVibe | null {
+function readStoredVibeBio(): string {
   if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") {
-    return null;
+    return "";
   }
   try {
     const raw = window.localStorage.getItem(TRAVEL_VIBE_STORAGE_KEY);
-    if (!raw) return null;
+    if (!raw) return "";
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return null;
+    if (!parsed || typeof parsed !== "object") return "";
     const record = parsed as Record<string, unknown>;
-    return {
-      vibes: Array.isArray(record["vibes"])
-        ? record["vibes"].filter((item): item is string => typeof item === "string")
-        : [],
-      note: typeof record["note"] === "string" ? record["note"] : "",
-      bio: typeof record["bio"] === "string" ? record["bio"] : "",
-    };
+    if (typeof record["bio"] === "string" && record["bio"].trim()) return record["bio"].trim();
+    // Entries written before the bio field existed only carry the picks.
+    const vibes = Array.isArray(record["vibes"])
+      ? record["vibes"].filter((item): item is string => typeof item === "string")
+      : [];
+    const note = typeof record["note"] === "string" ? record["note"] : "";
+    return buildTravelVibeBio(vibes, note).trim();
   } catch {
-    return null;
-  }
-}
-
-function writeStoredTravelVibe(value: StoredTravelVibe) {
-  if (typeof window === "undefined" || typeof window.localStorage?.setItem !== "function") {
-    return;
-  }
-  try {
-    window.localStorage.setItem(TRAVEL_VIBE_STORAGE_KEY, JSON.stringify(value));
-  } catch {
-    // Storage can be full or blocked; the picker still works without it.
+    return "";
   }
 }
 
@@ -122,52 +107,33 @@ export function HomePage() {
   } = useTravelState();
 
   const { userProfile } = useWander();
-  const [vibeSelection, setVibeSelection] = useState<string[]>([]);
-  const [vibeNote, setVibeNote] = useState("");
   const [savedVibeBio, setSavedVibeBio] = useState("");
 
-  // A vibe saved from the booking modal, or from an earlier visit, preloads the
-  // picker here so the strip is already scrolling when the page opens.
+  // The vibe saved with a booking, in this browser, personalises the strip
+  // without asking the visitor to fill anything on the home page.
   useEffect(() => {
-    const stored = readStoredTravelVibe();
-    if (!stored) return;
-    if (stored.vibes.length > 0) setVibeSelection(stored.vibes);
-    if (stored.note) setVibeNote(stored.note);
-    const bio = stored.bio || buildTravelVibeBio(stored.vibes, stored.note).trim();
+    const bio = readStoredVibeBio();
     if (bio) setSavedVibeBio(bio);
   }, []);
 
-  // Edits made here are saved straight away, ready for the booking modal and
-  // the next visit.
-  useEffect(() => {
-    const bio = buildTravelVibeBio(vibeSelection, vibeNote).trim();
-    if (!bio) return;
-    writeStoredTravelVibe({ vibes: vibeSelection, note: vibeNote, bio });
-    setSavedVibeBio((current) => (current === bio ? current : bio));
-  }, [vibeSelection, vibeNote]);
-
-  // Picking a vibe here takes over from the saved profile bio straight away,
-  // so the strip reacts while the visitor is still choosing.
-  const activeVibeBio = useMemo(() => {
-    const picked = buildTravelVibeBio(vibeSelection, vibeNote).trim();
-    return picked || savedVibeBio || userProfile?.bio?.trim() || "";
-  }, [vibeSelection, vibeNote, savedVibeBio, userProfile?.bio]);
+  // The vibe saved in this browser wins; the Supabase profile bio is the
+  // fallback for a visitor who booked on another device.
+  const activeVibeBio = useMemo(
+    () => savedVibeBio || userProfile?.bio?.trim() || "",
+    [savedVibeBio, userProfile?.bio],
+  );
   const vibeRecommendations = useMemo(
-    () =>
-      activeVibeBio ? matchDestinationsForVibe(activeVibeBio, destinationCatalog, 6) : [],
+    () => (activeVibeBio ? matchDestinationsForVibe(activeVibeBio, destinationCatalog, 6) : []),
     [activeVibeBio],
   );
-  const toggleVibe = (vibe: string) =>
-    setVibeSelection((current) =>
-      current.includes(vibe) ? current.filter((item) => item !== vibe) : [...current, vibe],
-    );
 
-  // Only loop the strip when there is enough to scroll; otherwise the list is
-  // shorter than the viewport and a second copy would just look duplicated.
-  const stripDestinations =
-    vibeRecommendations.length > 2
-      ? [...vibeRecommendations, ...vibeRecommendations]
-      : vibeRecommendations;
+  // The strip loops, so the list is repeated until one copy is wide enough to
+  // carry the viewport and the wrap point is never visible.
+  const stripCopies = Math.min(
+    6,
+    Math.max(2, Math.ceil(8 / Math.max(1, vibeRecommendations.length))),
+  );
+  const stripDestinations = Array.from({ length: stripCopies }, () => vibeRecommendations).flat();
 
   const savedCount = favourites.length + savedExplorePlaces.length;
   const averageReviewRating =
@@ -485,66 +451,52 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Travel vibe picker + auto-scrolling recommendations */}
+      {/* Auto-scrolling recommendations, matched to the saved travel vibe */}
       <section id="vibe-recommendations" className="mx-auto max-w-7xl scroll-mt-24 px-6 pt-20">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div className="flex items-center gap-2">
             <Sparkles className="h-6 w-6 text-accent animate-pulse" />
             <SectionTitle eyebrow="Personalized" title="Recommended for your travel vibe" />
           </div>
-          <p className="max-w-md text-sm text-muted-foreground">
-            {activeVibeBio ? (
-              <>
-                Matched to{" "}
-                <span className="font-medium italic text-foreground">
-                  &ldquo;{activeVibeBio}&rdquo;
-                </span>
-              </>
-            ) : (
-              "Pick your trip styles and we will line up destinations that fit."
-            )}
-          </p>
-        </div>
-
-        <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] lg:items-start">
-          <TravelVibeField
-            idPrefix="home-travel-vibe"
-            selectedVibes={vibeSelection}
-            onToggleVibe={toggleVibe}
-            note={vibeNote}
-            onNoteChange={setVibeNote}
-          />
-
-          {vibeRecommendations.length > 0 ? (
-            <div className="min-w-0">
-              <AutoScrollTrack active={vibeRecommendations.length > 2}>
-                {stripDestinations.map((d, index) => (
-                  <VibeDestinationCard
-                    key={`${d.id}-${index}`}
-                    destination={d}
-                    duplicate={index >= vibeRecommendations.length}
-                    saved={favourites.includes(d.id)}
-                    popping={poppingId === d.id}
-                    onToggle={() => handleToggleFav(d.id, d.name)}
-                  />
-                ))}
-              </AutoScrollTrack>
-              <p aria-live="polite" className="mt-3 text-xs text-muted-foreground">
-                {vibeRecommendations.length}{" "}
-                {vibeRecommendations.length === 1 ? "destination matches" : "destinations match"}{" "}
-                this vibe
-              </p>
-            </div>
-          ) : (
-            <div className="flex min-h-[260px] flex-col justify-center rounded-3xl border border-dashed border-border px-6 py-10 text-center">
-              <p className="font-display text-2xl">No matches yet</p>
-              <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-                Choose a travel style, or add a short note such as &ldquo;waterfalls, quiet
-                beaches&rdquo;, and matching destinations appear here.
-              </p>
-            </div>
+          {activeVibeBio && (
+            <p className="max-w-md text-sm text-muted-foreground">
+              Matched to{" "}
+              <span className="font-medium italic text-foreground">
+                &ldquo;{activeVibeBio}&rdquo;
+              </span>
+            </p>
           )}
         </div>
+
+        {vibeRecommendations.length > 0 ? (
+          <div className="mt-8 min-w-0">
+            <AutoScrollTrack copies={stripCopies}>
+              {stripDestinations.map((d, index) => (
+                <VibeDestinationCard
+                  key={`${d.id}-${index}`}
+                  destination={d}
+                  duplicate={index >= vibeRecommendations.length}
+                  saved={favourites.includes(d.id)}
+                  popping={poppingId === d.id}
+                  onToggle={() => handleToggleFav(d.id, d.name)}
+                />
+              ))}
+            </AutoScrollTrack>
+            <p aria-live="polite" className="mt-3 text-xs text-muted-foreground">
+              {vibeRecommendations.length}{" "}
+              {vibeRecommendations.length === 1 ? "destination matches" : "destinations match"}{" "}
+              this vibe
+            </p>
+          </div>
+        ) : (
+          <div className="mt-8 flex min-h-[220px] flex-col justify-center rounded-3xl border border-dashed border-border px-6 py-10 text-center">
+            <p className="font-display text-2xl">No matches yet</p>
+            <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
+              Your travel vibe is saved with your booking. Destinations that match it are listed
+              here.
+            </p>
+          </div>
+        )}
       </section>
 
       {/* Categories */}
@@ -822,13 +774,19 @@ export function HomePage() {
  * Horizontal strip that drifts on its own. It pauses on hover, keyboard focus
  * and touch so the cards stay readable and manual scrolling still works.
  */
-function AutoScrollTrack({ active, children }: { active: boolean; children: React.ReactNode }) {
+function AutoScrollTrack({
+  copies,
+  children,
+}: {
+  copies: number;
+  children: React.ReactNode;
+}) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const pausedRef = useRef(false);
 
   useEffect(() => {
     const track = trackRef.current;
-    if (!track || !active) return;
+    if (!track) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
 
     let frame = 0;
@@ -837,18 +795,18 @@ function AutoScrollTrack({ active, children }: { active: boolean; children: Reac
       const delta = Math.min(now - last, 64);
       last = now;
       if (!pausedRef.current) {
-        // The list is rendered twice, so half the track width is one full loop.
-        const half = track.scrollWidth / 2;
-        if (half > 0) {
+        // One copy of the list is the loop distance, so the wrap is invisible.
+        const loop = track.scrollWidth / Math.max(1, copies);
+        if (loop > 0) {
           track.scrollLeft += delta * 0.045;
-          if (track.scrollLeft >= half) track.scrollLeft -= half;
+          if (track.scrollLeft >= loop) track.scrollLeft -= loop;
         }
       }
       frame = window.requestAnimationFrame(step);
     };
     frame = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(frame);
-  }, [active]);
+  }, [copies]);
 
   const pause = () => {
     pausedRef.current = true;
@@ -920,21 +878,20 @@ function VibeDestinationCard({
           )}
           <div className="absolute inset-0 bg-gradient-card" />
         </Link>
-        {!duplicate && (
-          <button
-            type="button"
-            aria-label={`${saved ? "Remove" : "Save"} ${d.name}`}
-            onClick={onToggle}
-            className={`glass absolute right-4 top-4 rounded-full p-2.5 text-hero-foreground transition hover:scale-110 active:scale-95 ${
-              popping ? "animate-heart-pop" : ""
-            }`}
-          >
-            <Heart
-              className={`h-4 w-4 transition-colors ${saved ? "text-accent" : ""}`}
-              fill={saved ? "currentColor" : "none"}
-            />
-          </button>
-        )}
+        <button
+          type="button"
+          aria-label={`${saved ? "Remove" : "Save"} ${d.name}`}
+          onClick={onToggle}
+          tabIndex={tabIndex}
+          className={`glass absolute right-4 top-4 rounded-full p-2.5 text-hero-foreground transition hover:scale-110 active:scale-95 ${
+            popping ? "animate-heart-pop" : ""
+          }`}
+        >
+          <Heart
+            className={`h-4 w-4 transition-colors ${saved ? "text-accent" : ""}`}
+            fill={saved ? "currentColor" : "none"}
+          />
+        </button>
         <span className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-xs text-hero-foreground">
           {d.category}
         </span>
