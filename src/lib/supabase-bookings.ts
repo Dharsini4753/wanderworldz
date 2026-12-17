@@ -136,7 +136,7 @@ export async function persistAdminBookingChanges(booking: CustomerBookingRecord)
     phoneVerifiedAt: booking.phoneVerifiedAt,
     otpMode: booking.otpMode,
   };
-  const { error } = await supabase
+  const { data: updatedRow, error } = await supabase
     .from("bookings")
     .update({
       status: booking.status,
@@ -151,8 +151,16 @@ export async function persistAdminBookingChanges(booking: CustomerBookingRecord)
       rates_snapshot: booking.ratesSnapshot ?? {},
       estimate_snapshot: estimate,
     })
-    .eq("id", booking.databaseId);
+    .eq("id", booking.databaseId)
+    .select("id")
+    .maybeSingle();
   if (error) throw new Error(error.message);
+  // A row deleted elsewhere updates nothing and raises no error, so say so
+  // instead of letting the change look saved.
+  if (!updatedRow) {
+    console.warn("Booking row no longer exists in Supabase", booking.id);
+    return;
+  }
   if (booking.cancellationRequest) {
     const { data: request, error: requestError } = await supabase
       .from("booking_cancellation_requests")
@@ -273,11 +281,17 @@ export async function insertCustomerBooking(
     throw new Error("Use the email address for the account you just signed in to.");
   }
 
-  await saveCustomerProfile(user.id, {
-    fullName: values.customerName,
-    phone: values.phone,
-    phoneCountryCode: values.phoneCountryCode,
-  });
+  // The profile is a convenience copy for the admin view; a failure there must
+  // not stop the booking itself from being created.
+  try {
+    await saveCustomerProfile(user.id, {
+      fullName: values.customerName,
+      phone: values.phone,
+      phoneCountryCode: values.phoneCountryCode,
+    });
+  } catch (caught) {
+    console.error("Could not save the customer profile before booking", caught);
+  }
 
   const { data, error } = await supabase
     .from("bookings")
@@ -350,7 +364,8 @@ export async function loadBookingsForCurrentCustomer() {
     .order("created_at", { ascending: false });
 
   if (error) throw new Error(error.message);
-  return rememberBookings(data.map((row) => mapSupabaseBooking(row as BookingRow)));
+  // A customer with no bookings gets an empty array, never a crash.
+  return rememberBookings((data ?? []).map((row) => mapSupabaseBooking(row as BookingRow)));
 }
 
 export async function loadBookingsForAdmin() {
@@ -371,8 +386,9 @@ export async function loadBookingsForAdmin() {
     .order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
 
+  const bookingRows = data ?? [];
   const userIds = [
-    ...new Set(data.map((row) => String((row as BookingRow)["user_id"] ?? "")).filter(Boolean)),
+    ...new Set(bookingRows.map((row) => String((row as BookingRow)["user_id"] ?? "")).filter(Boolean)),
   ];
   const profileByUserId = new Map<
     string,
@@ -395,7 +411,7 @@ export async function loadBookingsForAdmin() {
     }
   }
 
-  const mapped = data.map((row) => {
+  const mapped = bookingRows.map((row) => {
     const record = mapSupabaseBooking(row as BookingRow);
     const profile = record.userId ? profileByUserId.get(record.userId) : undefined;
     if (!profile) return record;

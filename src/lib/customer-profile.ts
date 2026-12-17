@@ -46,7 +46,16 @@ export function phoneSelectorCountryCode(storedCode?: string | null, phone = "")
     .find((country) => country.dialCode === dialCode)?.isoCode ?? "IN";
 }
 
-export function buildCustomerProfilePayload(details: CustomerProfileDetails) {
+export interface CustomerProfilePayload {
+  full_name: string;
+  phone?: string | null;
+  phone_country_code?: string | null;
+  bio?: string;
+}
+
+export function buildCustomerProfilePayload(
+  details: CustomerProfileDetails,
+): CustomerProfilePayload {
   const hasPhoneUpdate = details.phone !== undefined || details.phoneCountryCode !== undefined;
   return {
     full_name: details.fullName.trim(),
@@ -79,24 +88,45 @@ export async function loadCustomerProfile(userId: string) {
   return data as CustomerProfileRow | null;
 }
 
-/** Update the profile row created by wwz_handle_new_user. */
+/**
+ * Save the profile row. A customer who has just signed up can reach this before
+ * the signup trigger has created the row, so the row is upserted on its primary
+ * key instead of failing when nothing was there to update.
+ */
 export async function saveCustomerProfile(userId: string, details: CustomerProfileDetails) {
   const client = requireSupabase();
   const payload = buildCustomerProfilePayload(details);
+
+  // The account email only belongs on the row when it is the caller's own.
+  const { data: authData } = await client.auth.getUser();
+  const sessionUser = authData.user;
+  const email = sessionUser && sessionUser.id === userId ? (sessionUser.email ?? null) : null;
+
   const { data, error } = await client
     .from("profiles")
-    .update(payload)
-    .eq("id", userId)
+    .upsert(
+      {
+        id: userId,
+        ...(email ? { email } : {}),
+        ...payload,
+      },
+      { onConflict: "id" },
+    )
     .select("id, full_name, phone, phone_country_code, bio")
     .maybeSingle();
   if (error) {
     console.error("Supabase profile save failed", error);
     throw new Error(`Could not save your profile: ${error.message}`);
   }
-  if (!data) {
-    const missing = new Error("Your profile row was not found. The signup trigger must create it before profile details can be saved.");
-    console.error("Supabase profile save returned no row", missing);
-    throw missing;
-  }
-  return data as CustomerProfileRow;
+  if (data) return data as CustomerProfileRow;
+
+  // The upsert succeeded but the row was not returned, which happens when the
+  // read-back is filtered by row level security.
+  return {
+    id: userId,
+    full_name: payload.full_name,
+    phone: payload.phone ?? null,
+    phone_country_code: payload.phone_country_code ?? null,
+    bio: payload.bio ?? "",
+  };
 }
