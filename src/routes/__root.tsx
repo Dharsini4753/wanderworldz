@@ -16,6 +16,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { CurrencyProvider } from "@/lib/currency";
 import { TravelStateProvider } from "@/lib/travel-state";
+import { WanderProvider } from "@/context/WanderContext";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { FavouritesDrawer } from "@/components/FavouritesDrawer";
 import { Toaster } from "@/components/ui/sonner";
@@ -83,9 +84,6 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
-    // Replace these placeholders with the app's name and description when first building the app.
-    // Each content route, / included, must still set its own head(). Never add og:image or
-    // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
@@ -167,11 +165,13 @@ function RootComponent() {
       <DemoAuthProvider>
         <CurrencyProvider>
           <TravelStateProvider>
-            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-            <Outlet />
-            <FavouritesDrawer />
-            <ClientOnly>{!isAdminApp && <WhatsAppButton />}</ClientOnly>
-            <Toaster position="bottom-left" richColors />
+            <WanderProvider>
+              {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+              <Outlet />
+              <FavouritesDrawer />
+              <ClientOnly>{!isAdminApp && <WhatsAppButton />}</ClientOnly>
+              <Toaster position="bottom-left" richColors />
+            </WanderProvider>
           </TravelStateProvider>
         </CurrencyProvider>
       </DemoAuthProvider>

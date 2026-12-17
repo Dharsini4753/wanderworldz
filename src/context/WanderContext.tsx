@@ -107,66 +107,150 @@ interface WanderContextType {
 
 const WanderContext = createContext<WanderContextType | undefined>(undefined);
 
-function loadSavedBookings(): Booking[] {
-  const saved = localStorage.getItem("wwz_bookings");
-  if (!saved) return [];
+type UserProfile = WanderContextType['userProfile'];
+
+type StoredProfile = {
+  name: string;
+  email: string;
+  phone: string;
+  phoneCountryCode?: string;
+  bio: string;
+};
+
+const DEFAULT_WISHLIST: string[] = ['Santorini Escape', 'Swiss Alps Luxury'];
+
+const DEFAULT_REVIEWS: Review[] = [
+  { id: 'R1', destination: 'Kyoto Zen Heritage', rating: 5, comment: 'Unforgettable luxury experience arranged by Wanderworldz!', date: '2026-10-20' }
+];
+
+const DEFAULT_PROFILE: StoredProfile = {
+  name: 'Dharsini',
+  email: 'dharsini@wanderworldz.com',
+  phone: '+91 98765 43210',
+  bio: 'Luxury travel enthusiast exploring hidden gems across the globe.'
+};
+
+/**
+ * `window.localStorage` does not exist while TanStack Start prerenders on the
+ * server, so every read and write in this module goes through this guard.
+ */
+function canUseStorage(): boolean {
+  return typeof window !== "undefined" && typeof window.localStorage?.getItem === "function";
+}
+
+function readStored<T>(key: string, fallback: T): T {
+  if (!canUseStorage()) return fallback;
   try {
+    const raw = window.localStorage.getItem(key);
+    return raw === null ? fallback : (JSON.parse(raw) as T);
+  } catch {
+    return fallback;
+  }
+}
+
+function readStoredArray<T>(key: string, fallback: T[]): T[] {
+  const value = readStored<unknown>(key, null);
+  return Array.isArray(value) ? (value as T[]) : fallback;
+}
+
+function writeStored(key: string, value: unknown): void {
+  if (!canUseStorage()) return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // A full or blocked storage must never break the provider.
+  }
+}
+
+/** Rebuilds the phone fields the app expects from whatever was stored. */
+function withSavedPhone(profile: StoredProfile): UserProfile {
+  const savedPhone = readStoredPhone(profile.phone, profile.phoneCountryCode);
+  return {
+    name: profile.name,
+    email: profile.email,
+    bio: profile.bio,
+    phone: savedPhone.e164,
+    phoneCountryCode: savedPhone.countryCode
+  };
+}
+
+function loadSavedBookings(): Booking[] {
+  if (!canUseStorage()) return [];
+  try {
+    const saved = window.localStorage.getItem("wwz_bookings");
+    if (!saved) return [];
     const parsed: unknown = JSON.parse(saved);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) {
+      writeStored("wwz_bookings", []);
+      return [];
+    }
     const clean = cleanBookingArray(parsed as Booking[]);
-    if (clean.length !== parsed.length) localStorage.setItem("wwz_bookings", JSON.stringify(clean));
+    if (clean.length !== parsed.length) writeStored("wwz_bookings", clean);
     return clean;
   } catch {
-    localStorage.setItem("wwz_bookings", "[]");
+    writeStored("wwz_bookings", []);
     return [];
   }
 }
 
 export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [wishlist, setWishlist] = useState<string[]>(() => {
-    const saved = localStorage.getItem('wwz_wishlist');
-    return saved ? JSON.parse(saved) : ['Santorini Escape', 'Swiss Alps Luxury'];
-  });
-
-  const [bookings, setBookings] = useState<Booking[]>(loadSavedBookings);
-
-  const [reviews, setReviews] = useState<Review[]>(() => {
-    const saved = localStorage.getItem('wwz_reviews');
-    return saved ? JSON.parse(saved) : [
-      { id: 'R1', destination: 'Kyoto Zen Heritage', rating: 5, comment: 'Unforgettable luxury experience arranged by Wanderworldz!', date: '2026-10-20' }
-    ];
-  });
-
-  const [userProfile, setUserProfile] = useState(() => {
-    const adminSession = getDemoSession();
-    const saved = localStorage.getItem('wwz_profile');
-    const profile = saved ? JSON.parse(saved) : {
-      name: 'Dharsini',
-      email: 'dharsini@wanderworldz.com',
-      phone: '+91 98765 43210',
-      bio: 'Luxury travel enthusiast exploring hidden gems across the globe.'
-    };
-    const savedPhone = readStoredPhone(profile.phone, profile.phoneCountryCode);
-    return {
-      ...profile,
-      phone: savedPhone.e164,
-      phoneCountryCode: savedPhone.countryCode,
-      ...(adminSession ? { name: adminSession.fullName, email: adminSession.email } : {}),
-    };
-  });
+  // First render always uses the same defaults the server rendered. Anything
+  // saved in this browser is read afterwards, in the mount effect below.
+  const [wishlist, setWishlist] = useState<string[]>(DEFAULT_WISHLIST);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [reviews, setReviews] = useState<Review[]>(DEFAULT_REVIEWS);
+  const [userProfile, setUserProfile] = useState<UserProfile>(() => withSavedPhone(DEFAULT_PROFILE));
+  const [hydrated, setHydrated] = useState(false);
 
   const skipInitialBookingsSaveRef = React.useRef(true);
 
-  useEffect(() => { localStorage.setItem('wwz_wishlist', JSON.stringify(wishlist)); }, [wishlist]);
+  // Loading here rather than in a useState initialiser keeps server rendering
+  // and the first client render identical, and avoids touching storage at all
+  // when `window` is missing.
   useEffect(() => {
-    if (skipInitialBookingsSaveRef.current) {
-      skipInitialBookingsSaveRef.current = false;
+    setWishlist(readStoredArray('wwz_wishlist', DEFAULT_WISHLIST));
+    setBookings(loadSavedBookings());
+    setReviews(readStoredArray('wwz_reviews', DEFAULT_REVIEWS));
+
+    const stored = readStored<Partial<StoredProfile> | null>('wwz_profile', null);
+    const savedProfile = withSavedPhone({
+      name: stored?.name ?? DEFAULT_PROFILE.name,
+      email: stored?.email ?? DEFAULT_PROFILE.email,
+      phone: stored?.phone ?? DEFAULT_PROFILE.phone,
+      bio: stored?.bio ?? DEFAULT_PROFILE.bio,
+      ...(stored?.phoneCountryCode ? { phoneCountryCode: stored.phoneCountryCode } : {})
+    });
+    const adminSession = getDemoSession();
+    setUserProfile(
+      adminSession
+        ? { ...savedProfile, name: adminSession.fullName, email: adminSession.email }
+        : savedProfile
+    );
+
+    setHydrated(true);
+  }, []);
+
+  // Persisting is held back until the load above has run, so the defaults from
+  // the first render never overwrite what is already saved.
+  useEffect(() => {
+    if (!hydrated) return;
+    writeStored('wwz_wishlist', wishlist);
+  }, [hydrated, wishlist]);
+  useEffect(() => {
+    if (!hydrated || skipInitialBookingsSaveRef.current) {
+      if (hydrated) skipInitialBookingsSaveRef.current = false;
       return;
     }
-    localStorage.setItem('wwz_bookings', JSON.stringify(bookings));
-  }, [bookings]);
-  useEffect(() => { localStorage.setItem('wwz_reviews', JSON.stringify(reviews)); }, [reviews]);
-  useEffect(() => { localStorage.setItem('wwz_profile', JSON.stringify(userProfile)); }, [userProfile]);
+    writeStored('wwz_bookings', bookings);
+  }, [hydrated, bookings]);
+  useEffect(() => {
+    if (!hydrated) return;
+    writeStored('wwz_reviews', reviews);
+  }, [hydrated, reviews]);
+  useEffect(() => {
+    if (!hydrated) return;
+    writeStored('wwz_profile', userProfile);
+  }, [hydrated, userProfile]);
 
   useEffect(() => {
     let active = true;
