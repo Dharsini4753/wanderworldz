@@ -116,10 +116,11 @@ export function HomePage() {
     if (bio) setSavedVibeBio(bio);
   }, []);
 
-  // The vibe saved in this browser wins; the Supabase profile bio is the
-  // fallback for a visitor who booked on another device.
+  // The live Supabase profile bio wins, so an edit to public.profiles.bio shows
+  // up here on the next load. The browser copy only covers a visitor who has no
+  // profile bio to read.
   const activeVibeBio = useMemo(
-    () => savedVibeBio || userProfile?.bio?.trim() || "",
+    () => userProfile?.bio?.trim() || savedVibeBio || "",
     [savedVibeBio, userProfile?.bio],
   );
   const vibeRecommendations = useMemo(

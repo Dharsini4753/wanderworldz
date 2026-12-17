@@ -127,7 +127,7 @@ const DEFAULT_PROFILE: StoredProfile = {
   name: 'Dharsini',
   email: 'dharsini@wanderworldz.com',
   phone: '+91 98765 43210',
-  bio: 'Luxury travel enthusiast exploring hidden gems across the globe.'
+  bio: ' '
 };
 
 /**
