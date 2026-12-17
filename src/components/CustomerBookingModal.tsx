@@ -10,6 +10,8 @@ import {
 import type { CustomerBookingDetails } from "@/lib/customer-bookings";
 import { getDaysBeforeTravel } from "@/lib/booking-payments";
 import { PhoneInput } from "@/components/PhoneInput";
+import { TravelVibeField } from "@/components/TravelVibeField";
+import { buildTravelVibeBio } from "@/lib/travel-vibe";
 import { readStoredPhone, toE164, validatePhone } from "@/lib/phone";
 import { otpProvider, type OtpSendResult } from "@/lib/otp";
 import type { EstimatedBreakdown } from "@/lib/trip-estimate";
@@ -67,6 +69,47 @@ function todayAsDateInputValue() {
   const month = String(today.getMonth() + 1).padStart(2, "0");
   const day = String(today.getDate()).padStart(2, "0");
   return `${today.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * Travel vibe chosen here is shared with the home page, which reads it to build
+ * the recommendation strip. Key and shape are kept in sync with HomePage.tsx.
+ */
+const TRAVEL_VIBE_STORAGE_KEY = "wwz_travel_vibe";
+
+type StoredTravelVibe = { vibes: string[]; note: string; bio: string };
+
+function readStoredTravelVibe(): StoredTravelVibe | null {
+  if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(TRAVEL_VIBE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const record = parsed as Record<string, unknown>;
+    return {
+      vibes: Array.isArray(record["vibes"])
+        ? record["vibes"].filter((item): item is string => typeof item === "string")
+        : [],
+      note: typeof record["note"] === "string" ? record["note"] : "",
+      bio: typeof record["bio"] === "string" ? record["bio"] : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredTravelVibe(value: StoredTravelVibe) {
+  if (typeof window === "undefined" || typeof window.localStorage?.setItem !== "function") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(TRAVEL_VIBE_STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    // Storage can be full or blocked; the picker still works without it.
+  }
 }
 
 export function CustomerBookingModal({
@@ -127,6 +170,8 @@ export function CustomerBookingModal({
   const [sessionEmail, setSessionEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [policyAccepted, setPolicyAccepted] = useState(false);
+  const [vibeSelection, setVibeSelection] = useState<string[]>([]);
+  const [vibeNote, setVibeNote] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [otpMessage, setOtpMessage] = useState("");
@@ -169,6 +214,9 @@ export function CustomerBookingModal({
     setRememberedCustomer(readRememberedCustomerDetails());
     setSubmitting(false);
     setPolicyAccepted(false);
+    const storedVibe = readStoredTravelVibe();
+    setVibeSelection(storedVibe?.vibes ?? []);
+    setVibeNote(storedVibe?.note ?? "");
     setOtpSent(false);
     setOtpCode("");
     setOtpMessage("");
@@ -221,6 +269,14 @@ export function CustomerBookingModal({
     const timer = window.setInterval(() => setClock(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // The picked vibe is written as soon as it is built, so the home page strip
+  // is personalised even if the visitor closes the modal without booking.
+  useEffect(() => {
+    const bio = buildTravelVibeBio(vibeSelection, vibeNote).trim();
+    if (!bio) return;
+    writeStoredTravelVibe({ vibes: vibeSelection, note: vibeNote, bio });
+  }, [vibeSelection, vibeNote]);
 
   const update = <K extends keyof CustomerBookingDetails>(
     key: K,
@@ -876,6 +932,28 @@ export function CustomerBookingModal({
               Please fix the highlighted fields before confirming: {validationSummary.join(", ")}.
             </p>
           )}
+          {/* Enter in the travel-note input must not submit the booking form. */}
+          <div
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
+                event.preventDefault();
+              }
+            }}
+          >
+            <TravelVibeField
+              idPrefix="booking-travel-vibe"
+              selectedVibes={vibeSelection}
+              onToggleVibe={(vibe) =>
+                setVibeSelection((current) =>
+                  current.includes(vibe)
+                    ? current.filter((item) => item !== vibe)
+                    : [...current, vibe],
+                )
+              }
+              note={vibeNote}
+              onNoteChange={setVibeNote}
+            />
+          </div>
           <button
             type="submit"
             disabled={submitting}

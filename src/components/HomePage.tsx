@@ -57,6 +57,48 @@ const links = [
   ["Reviews", "/reviews"],
 ] as const;
 
+/**
+ * Travel vibe is written by CustomerBookingModal and by the picker on this page,
+ * so the recommendation strip stays personalised across pages. Key and shape are
+ * kept in sync with CustomerBookingModal.tsx.
+ */
+const TRAVEL_VIBE_STORAGE_KEY = "wwz_travel_vibe";
+
+type StoredTravelVibe = { vibes: string[]; note: string; bio: string };
+
+function readStoredTravelVibe(): StoredTravelVibe | null {
+  if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(TRAVEL_VIBE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const record = parsed as Record<string, unknown>;
+    return {
+      vibes: Array.isArray(record["vibes"])
+        ? record["vibes"].filter((item): item is string => typeof item === "string")
+        : [],
+      note: typeof record["note"] === "string" ? record["note"] : "",
+      bio: typeof record["bio"] === "string" ? record["bio"] : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredTravelVibe(value: StoredTravelVibe) {
+  if (typeof window === "undefined" || typeof window.localStorage?.setItem !== "function") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(TRAVEL_VIBE_STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    // Storage can be full or blocked; the picker still works without it.
+  }
+}
+
 export function HomePage() {
   const [menu, setMenu] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -82,13 +124,34 @@ export function HomePage() {
   const { userProfile } = useWander();
   const [vibeSelection, setVibeSelection] = useState<string[]>([]);
   const [vibeNote, setVibeNote] = useState("");
+  const [savedVibeBio, setSavedVibeBio] = useState("");
+
+  // A vibe saved from the booking modal, or from an earlier visit, preloads the
+  // picker here so the strip is already scrolling when the page opens.
+  useEffect(() => {
+    const stored = readStoredTravelVibe();
+    if (!stored) return;
+    if (stored.vibes.length > 0) setVibeSelection(stored.vibes);
+    if (stored.note) setVibeNote(stored.note);
+    const bio = stored.bio || buildTravelVibeBio(stored.vibes, stored.note).trim();
+    if (bio) setSavedVibeBio(bio);
+  }, []);
+
+  // Edits made here are saved straight away, ready for the booking modal and
+  // the next visit.
+  useEffect(() => {
+    const bio = buildTravelVibeBio(vibeSelection, vibeNote).trim();
+    if (!bio) return;
+    writeStoredTravelVibe({ vibes: vibeSelection, note: vibeNote, bio });
+    setSavedVibeBio((current) => (current === bio ? current : bio));
+  }, [vibeSelection, vibeNote]);
 
   // Picking a vibe here takes over from the saved profile bio straight away,
   // so the strip reacts while the visitor is still choosing.
   const activeVibeBio = useMemo(() => {
     const picked = buildTravelVibeBio(vibeSelection, vibeNote).trim();
-    return picked || userProfile?.bio?.trim() || "";
-  }, [vibeSelection, vibeNote, userProfile?.bio]);
+    return picked || savedVibeBio || userProfile?.bio?.trim() || "";
+  }, [vibeSelection, vibeNote, savedVibeBio, userProfile?.bio]);
   const vibeRecommendations = useMemo(
     () =>
       activeVibeBio ? matchDestinationsForVibe(activeVibeBio, destinationCatalog, 6) : [],
