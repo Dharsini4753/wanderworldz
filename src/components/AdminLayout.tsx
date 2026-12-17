@@ -38,7 +38,6 @@ const NAV_ITEMS = [
   { id: "customers", label: "Customers", icon: ContactRound },
   { id: "wishlist", label: "Wishlist Analytics", icon: Heart },
   { id: "feedback", label: "Customer Feedback", icon: MessageSquareText },
-  { id: "reviews", label: "Travel Journal", icon: Globe },
   { id: "packages", label: "Packages & Destinations", icon: Package },
   { id: "profile", label: "Admin Profile", icon: UserRound },
   { id: "settings", label: "Settings", icon: Settings },

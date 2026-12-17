@@ -665,9 +665,6 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   const [bookingModal, setBookingModal] = useState<LuxuryDestination | null>(null);
   const [tripDate, setTripDate] = useState("2026-12-28");
   const [guests, setGuests] = useState(2);
-  const [revDest, setRevDest] = useState(LUXURY_DESTINATIONS[0]?.name || "Ooty");
-  const [revRating, setRevRating] = useState(5);
-  const [revText, setRevText] = useState("");
   const [theme, setTheme] = useState<AdminTheme>("light");
   const [themeInitialized, setThemeInitialized] = useState(false);
   const [wishlistLeaderboard, setWishlistLeaderboard] = useState<WishlistRankingEntry[]>(() =>
@@ -703,8 +700,6 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     toggleWishlist,
     bookings,
     addBooking,
-    reviews,
-    addReview,
     userProfile,
     updateProfile,
   } = useWander();
@@ -1493,13 +1488,11 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                 ? "Wishlist Analytics"
                 : activeTab === "feedback"
                   ? "Customer Feedback"
-                  : activeTab === "reviews"
-                    ? "Travel journal"
-                    : activeTab === "profile"
-                      ? "Admin Profile"
-                      : activeTab === "settings"
-                        ? "Settings"
-                        : "Dashboard";
+                  : activeTab === "profile"
+                    ? "Admin Profile"
+                    : activeTab === "settings"
+                      ? "Settings"
+                      : "Dashboard";
 
   return (
     <AdminLayout
@@ -3077,124 +3070,6 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   </article>
                 );
               })}
-            </div>
-          </section>
-        )}
-
-        {activeTab === "reviews" && (
-          <section className="space-y-6">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
-                Memories worth keeping
-              </p>
-              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
-                Travel journal
-              </h1>
-              <p className="mt-2 text-sm text-slate-700">
-                Share a thoughtful note about a place you have visited.
-              </p>
-            </div>
-            <div className="grid gap-6 lg:grid-cols-[minmax(280px,0.75fr)_minmax(0,1.25fr)]">
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!revText.trim()) return;
-                  addReview({ destination: revDest, rating: revRating, comment: revText.trim() });
-                  setRevText("");
-                  notify("Your review has been saved.");
-                }}
-                className="h-fit rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-6"
-              >
-                <h2 className="font-display text-xl font-semibold text-[#142B3B]">
-                  Share your experience
-                </h2>
-                <label
-                  htmlFor="review-destination"
-                  className="mt-5 block text-xs font-semibold text-slate-600"
-                >
-                  Destination
-                </label>
-                <select
-                  id="review-destination"
-                  value={revDest}
-                  onChange={(event) => setRevDest(event.target.value)}
-                  className="mt-2 w-full rounded-xl border border-border bg-white px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
-                >
-                  {LUXURY_DESTINATIONS.slice(0, 30).map((destination) => (
-                    <option key={destination.id} value={destination.name}>
-                      {destination.name}
-                    </option>
-                  ))}
-                </select>
-                <span className="mt-5 block text-xs font-semibold text-slate-600">Your rating</span>
-                <div className="mt-2 flex gap-1">
-                  {[1, 2, 3, 4, 5].map((rating) => (
-                    <button
-                      key={rating}
-                      type="button"
-                      aria-label={`${rating} star${rating === 1 ? "" : "s"}`}
-                      onClick={() => setRevRating(rating)}
-                    >
-                      <Star
-                        className={`h-6 w-6 ${rating <= revRating ? "fill-[#C5A46D] text-[#C5A46D]" : "text-slate-700"}`}
-                      />
-                    </button>
-                  ))}
-                </div>
-                <label
-                  htmlFor="review-text"
-                  className="mt-5 block text-xs font-semibold text-slate-600"
-                >
-                  Your note
-                </label>
-                <textarea
-                  id="review-text"
-                  rows={4}
-                  placeholder="What made this journey memorable?"
-                  value={revText}
-                  onChange={(event) => setRevText(event.target.value)}
-                  className="mt-2 w-full resize-y rounded-xl border border-border bg-white px-3 py-3 text-sm outline-none focus:border-[#C5A46D]"
-                />
-                <button
-                  type="submit"
-                  className="mt-4 w-full rounded-xl bg-[#142B3B] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#24465A]"
-                >
-                  Save review
-                </button>
-              </form>
-
-              <div className="space-y-4">
-                {reviews.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-border bg-white p-8 text-center text-sm text-slate-700">
-                    Your travel notes will appear here.
-                  </div>
-                ) : (
-                  reviews.map((review) => (
-                    <article
-                      key={review.id}
-                      className="rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-6"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h2 className="font-display text-xl font-semibold text-[#142B3B]">
-                            {review.destination}
-                          </h2>
-                          <p className="mt-1 text-xs text-slate-700">{review.date}</p>
-                        </div>
-                        <div
-                          className="flex shrink-0 gap-0.5"
-                          aria-label={`${review.rating} out of 5 stars`}
-                        >
-                          {Array.from({ length: review.rating }).map((_, index) => (
-                            <Star key={index} className="h-4 w-4 fill-[#C5A46D] text-[#C5A46D]" />
-                          ))}
-                        </div>
-                      </div>
-                      <p className="mt-4 text-sm leading-6 text-slate-600">{review.comment}</p>
-                    </article>
-                  ))
-                )}
-              </div>
             </div>
           </section>
         )}
