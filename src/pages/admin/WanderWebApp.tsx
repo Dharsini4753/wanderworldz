@@ -91,6 +91,7 @@ import {
   loadBookingsForAdmin,
   persistAdminBookingChanges,
 } from "../../lib/supabase-bookings";
+import { supabase } from "../../lib/supabase";
 
 type AdminFollowUpStatus =
   | "Pending Follow-up"
@@ -820,6 +821,53 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     setTimeout(() => setToast(""), 3000);
   };
 
+  type NotifiableBookingStatus =
+    | "Contacted"
+    | "Quote Sent"
+    | "Advance Received"
+    | "Confirmed"
+    | "Cancelled";
+
+  const triggerBookingStatusNotification = (
+    booking: {
+      id: string;
+      customerName?: string;
+      phone?: string;
+      destination: string;
+      totalAmount?: number;
+      advanceAmount?: number;
+      quote?: { totalAmount?: number; advanceAmount?: number };
+    },
+    status: NotifiableBookingStatus,
+    amounts?: { quoteAmount?: number; advanceAmount?: number },
+  ) => {
+    if (!supabase || !booking.phone?.trim()) return;
+    const quoteAmount = amounts?.quoteAmount ?? booking.quote?.totalAmount ?? booking.totalAmount;
+    const advanceAmount = amounts?.advanceAmount ?? booking.quote?.advanceAmount ?? booking.advanceAmount;
+    void supabase.functions
+      .invoke("send-booking-notification", {
+        body: {
+          bookingId: booking.id,
+          customerName: booking.customerName || "Traveler",
+          phone: booking.phone,
+          destination: booking.destination,
+          status,
+          quoteAmount,
+          advanceAmount,
+        },
+      })
+      .then(({ error }) => {
+        if (error) {
+          console.warn("Booking notification invocation failed", error);
+          return;
+        }
+        notify(`SMS & WhatsApp ${status.toLowerCase()} update sent to ${booking.customerName || booking.id}.`);
+      })
+      .catch((caught: unknown) => {
+        console.warn("Booking notification request failed", caught);
+      });
+  };
+
   const startProfileEditing = () => {
     setProfileDraft(userProfile);
     setProfileErrors({});
@@ -1032,6 +1080,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       notify(removedFromSupabase
         ? `Booking ${booking.id} permanently deleted.`
         : `Booking ${booking.id} was not found in Supabase; its local copies were removed.`);
+      triggerBookingStatusNotification(booking, "Cancelled");
       return true;
     } catch (caught) {
       notify(caught instanceof Error ? caught.message : "Could not delete the booking.", "error");
@@ -1078,13 +1127,21 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       return;
     }
 
+    if (updates.status === "Contacted" && currentStatus !== "Contacted" && booking) {
+      triggerBookingStatusNotification(booking, "Contacted");
+    }
+
     if (updates.status === "Confirmed" && currentStatus !== "Confirmed" && booking) {
       const confirmedAt = new Date().toISOString();
       void persistBookingUpdate(bookingId, (current) => ({
         ...current,
         status: "Confirmed",
         statusHistory: [...(current.statusHistory ?? []), { status: "Confirmed", at: confirmedAt }],
-      }));
+      })).then((saved) => {
+        if (saved) {
+          triggerBookingStatusNotification(booking, "Confirmed");
+        }
+      });
     }
     if (updates.status === "Completed" && currentStatus !== "Completed" && booking) {
       const completedAt = new Date().toISOString();
@@ -1132,6 +1189,9 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
           : {}),
       }));
       if (!saved) return;
+      if (paymentStatus === "advance_received") {
+        triggerBookingStatusNotification(booking, "Advance Received");
+      }
       if (willAutoComplete) {
         saveFollowUpEntry(booking.id, { status: "Completed" });
         notify(`Balance received. Booking ${booking.id} marked Completed and moved to Customer Details.`);
@@ -1406,6 +1466,10 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       setMealErrors((current) => ({ ...current, [booking.id]: "" }));
       setMealDrafts((current) => ({ ...current, [booking.id]: { ...preference, setBy: "admin" } }));
       notify(`Quote version ${quote.version} sent.`);
+      triggerBookingStatusNotification(booking, "Quote Sent", {
+        quoteAmount: quote.totalAmount,
+        advanceAmount: quote.advanceAmount,
+      });
     } catch (caught) {
       notify(caught instanceof Error ? caught.message : "Could not send this quote.", "error");
     }
