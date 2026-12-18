@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
+  Mail,
   MapPin,
   MessageCircle,
   MessageSquare,
@@ -16,6 +17,8 @@ import { CompanyLocation } from "@/components/CompanyLocation";
 import { CustomerFeedbackForm } from "@/components/CustomerFeedbackForm";
 import { PageShell } from "@/components/PageShell";
 import { CONTACT_INFO } from "@/lib/contact";
+import { supabase } from "@/lib/supabase";
+import { useAdminSettings } from "@/lib/use-admin-settings";
 
 export const Route = createFileRoute("/contact")({
   head: () => ({
@@ -36,12 +39,25 @@ type FormErrors = Partial<Record<keyof FormState, string>>;
 type SentMessage = FormState & { id: string; sentAt: string };
 
 function ContactPage() {
+  const { settings } = useAdminSettings();
   const [form, setForm] = useState<FormState>({ name: "", email: "", message: "" });
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [sentMessages, setSentMessages] = useState<SentMessage[]>([]);
   const [justSent, setJustSent] = useState<SentMessage | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
+
+  const companyPhone =
+    settings.contactPhone?.trim() ||
+    settings.companyPhone?.trim() ||
+    CONTACT_INFO.phoneDisplay;
+  const companyEmail =
+    settings.contactEmail?.trim() ||
+    settings.companyEmail?.trim() ||
+    ((CONTACT_INFO as { email?: string }).email ?? "concierge@wanderworldz.com");
+  const companyTelHref = companyPhone
+    ? `tel:${companyPhone.replace(/[^\d+]/g, "")}`
+    : CONTACT_INFO.telHref;
 
   const validate = (values: FormState): FormErrors => {
     const next: FormErrors = {};
@@ -64,7 +80,7 @@ function ContactPage() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const validation = validate(form);
     setErrors(validation);
@@ -73,21 +89,45 @@ function ContactPage() {
       return;
     }
 
+    if (!supabase) {
+      toast.error("Messaging service is unavailable right now. Please call or use WhatsApp.");
+      return;
+    }
+
+    const trimmedName = form.name.trim();
+    const trimmedEmail = form.email.trim();
+    const trimmedMessage = form.message.trim();
+
     setSubmitting(true);
-    setTimeout(() => {
+    try {
+      const { error: insertError } = await supabase.from("feedbacks").insert({
+        name: trimmedName,
+        email: trimmedEmail,
+        message: trimmedMessage,
+      });
+      if (insertError) {
+        console.error("Failed to save contact message to Supabase", insertError);
+        toast.error("Could not send your message. Please try again.");
+        return;
+      }
+
       const entry: SentMessage = {
         id: `MSG-${String(Date.now()).slice(-5)}`,
-        name: form.name.trim(),
-        email: form.email.trim(),
-        message: form.message.trim(),
+        name: trimmedName,
+        email: trimmedEmail,
+        message: trimmedMessage,
         sentAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
       setSentMessages((prev) => [entry, ...prev]);
       setJustSent(entry);
       setForm({ name: "", email: "", message: "" });
-      setSubmitting(false);
       toast.success("Your message has been sent!");
-    }, 450);
+    } catch (caught) {
+      console.error("Contact form submission failed", caught);
+      toast.error("Could not send your message. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const focusMessageForm = () => {
@@ -113,7 +153,13 @@ function ContactPage() {
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.25em] text-accent">Call directly</p>
                   <h2 className="mt-1 font-display text-2xl">Speak with us</h2>
-                  <p className="mt-1 text-sm font-medium text-foreground">{CONTACT_INFO.phoneDisplay}</p>
+                  <p className="mt-1 text-sm font-medium text-foreground">{companyPhone}</p>
+                  <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Mail className="h-3.5 w-3.5 text-accent" />
+                    <a href={`mailto:${companyEmail}`} className="hover:underline">
+                      {companyEmail}
+                    </a>
+                  </p>
                   <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                     <Clock className="h-3.5 w-3.5 text-accent" />
                     {CONTACT_INFO.hours}
@@ -122,12 +168,12 @@ function ContactPage() {
               </div>
             </div>
             <a
-              href={CONTACT_INFO.telHref}
-              aria-label={`Call ${CONTACT_INFO.phoneDisplay}`}
+              href={companyTelHref}
+              aria-label={`Call ${companyPhone}`}
               className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 hover:scale-[1.01] active:scale-[0.98]"
             >
               <Phone className="h-4 w-4 text-accent" />
-              Call {CONTACT_INFO.phoneDisplay}
+              Call {companyPhone}
             </a>
           </div>
 
@@ -196,7 +242,7 @@ function ContactPage() {
               <CheckCircle2 className="mx-auto h-11 w-11 text-success" />
               <h3 className="mt-3 font-display text-2xl">Message received, {justSent.name}!</h3>
               <p className="mt-2 text-sm text-muted-foreground">
-                Reference <span className="font-semibold text-foreground">{justSent.id}</span> · Demo confirmation for{" "}
+                Reference <span className="font-semibold text-foreground">{justSent.id}</span> · Confirmation for{" "}
                 <span className="font-medium text-foreground">{justSent.email}</span>.
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-3">
@@ -304,9 +350,6 @@ function ContactPage() {
                   </>
                 )}
               </button>
-              <p className="text-center text-xs text-muted-foreground">
-                Frontend demo only — messages are stored temporarily in React state and reset on refresh.
-              </p>
             </form>
           )}
 

@@ -23,7 +23,6 @@ import {
 } from "lucide-react";
 import { useWander } from "../../context/WanderContext";
 import { AdminLayout } from "../../components/AdminLayout";
-import { AdminSettingsPanel } from "../../components/AdminSettingsPanel";
 import { AdminCustomerFeedback } from "../../components/AdminCustomerFeedback";
 import { AdminStaysEditor } from "../../components/AdminStaysEditor";
 import { DestinationPhoto } from "../../components/DestinationPhoto";
@@ -66,7 +65,7 @@ import {
 } from "../../lib/customer-bookings";
 import { cleanBookingArray, isBookingDeleted, readDeletedBookingIds } from "../../lib/deleted-bookings";
 import { buildWhatsAppLink } from "../../lib/booking-payments";
-import { useAdminSettings } from "../../lib/use-admin-settings";
+import { useAdminSettings, DEFAULT_CANCELLATION_POLICY } from "../../lib/use-admin-settings";
 import { useCurrency } from "../../lib/currency";
 import { PhoneInput } from "../../components/PhoneInput";
 import { formatForDisplay, readStoredPhone, toE164, validatePhone } from "../../lib/phone";
@@ -709,7 +708,25 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   const [profileErrors, setProfileErrors] = useState<ProfileErrors>({});
   const [toast, setToast] = useState("");
   const [toastKind, setToastKind] = useState<"success" | "error">("success");
-  const { settings } = useAdminSettings();
+  const { settings, saveSettings, saveError } = useAdminSettings();
+  const [settingsDraft, setSettingsDraft] = useState({
+    upiId: settings.upiId ?? "",
+    advancePercent: settings.advancePercent ?? 75,
+    freeCancellationCutoffDays: settings.freeCancellationCutoffDays ?? 3,
+    refundPercent: settings.refundPercent ?? 100,
+    cancellationPolicy: settings.cancellationPolicy?.trim() || DEFAULT_CANCELLATION_POLICY,
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  useEffect(() => {
+    setSettingsDraft({
+      upiId: settings.upiId ?? "",
+      advancePercent: settings.advancePercent ?? 75,
+      freeCancellationCutoffDays: settings.freeCancellationCutoffDays ?? 3,
+      refundPercent: settings.refundPercent ?? 100,
+      cancellationPolicy: settings.cancellationPolicy?.trim() || DEFAULT_CANCELLATION_POLICY,
+    });
+  }, [settings]);
   const { money } = useCurrency();
 
   useEffect(() => {
@@ -3317,7 +3334,157 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
         )}
 
         {activeTab === "settings" && (
-          <AdminSettingsPanel theme={theme} onThemeChange={setTheme} onSaved={notify} />
+          <section className="space-y-6">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
+                Operations &amp; payment rules
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
+                Settings
+              </h1>
+              <p className="mt-2 text-sm text-slate-700">
+                Preferences and payment rules are synced with Supabase.
+              </p>
+            </div>
+            <form
+              onSubmit={async (event) => {
+                event.preventDefault();
+                setSavingSettings(true);
+                try {
+                  const policy =
+                    settingsDraft.cancellationPolicy.trim() || DEFAULT_CANCELLATION_POLICY;
+                  const saved = await saveSettings({
+                    upiId: settingsDraft.upiId.trim(),
+                    advancePercent: Math.min(100, Math.max(10, Number(settingsDraft.advancePercent) || 75)),
+                    freeCancellationCutoffDays: Math.min(
+                      30,
+                      Math.max(0, Number(settingsDraft.freeCancellationCutoffDays) || 0),
+                    ),
+                    refundPercent: Math.min(100, Math.max(0, Number(settingsDraft.refundPercent) || 0)),
+                    cancellationPolicy: policy,
+                  });
+                  setSettingsDraft((current) => ({ ...current, cancellationPolicy: policy }));
+                  if (saved) {
+                    notify("Settings saved.");
+                  } else {
+                    notify(saveError || "Settings saved locally; Supabase sync reported an error.", "error");
+                  }
+                } finally {
+                  setSavingSettings(false);
+                }
+              }}
+              className="space-y-6 rounded-2xl border border-border bg-white p-6 shadow-sm"
+            >
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#142B3B]">Appearance</h2>
+                <div className="mt-3 flex gap-3">
+                  {(["light", "dark"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={theme === mode}
+                      onClick={() => setTheme(mode)}
+                      className={`rounded-xl border px-4 py-2 text-sm font-semibold capitalize transition ${
+                        theme === mode
+                          ? "border-[#142B3B] bg-[#142B3B] text-white"
+                          : "border-border bg-white text-slate-700 hover:bg-[#F5F2EA]"
+                      }`}
+                    >
+                      {mode}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid gap-4 border-t border-border pt-6 sm:grid-cols-2">
+                <label className="block text-sm font-semibold text-slate-700">
+                  UPI ID
+                  <input
+                    type="text"
+                    value={settingsDraft.upiId}
+                    onChange={(event) =>
+                      setSettingsDraft((current) => ({ ...current, upiId: event.target.value }))
+                    }
+                    placeholder="merchant@upi"
+                    className="mt-2 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-[#142B3B]"
+                  />
+                </label>
+                <label className="block text-sm font-semibold text-slate-700">
+                  Advance percentage (%)
+                  <input
+                    type="number"
+                    min={10}
+                    max={100}
+                    value={settingsDraft.advancePercent}
+                    onChange={(event) =>
+                      setSettingsDraft((current) => ({
+                        ...current,
+                        advancePercent: Number(event.target.value),
+                      }))
+                    }
+                    className="mt-2 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-[#142B3B]"
+                  />
+                </label>
+                <label className="block text-sm font-semibold text-slate-700">
+                  Free cancellation cutoff (days)
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={settingsDraft.freeCancellationCutoffDays}
+                    onChange={(event) =>
+                      setSettingsDraft((current) => ({
+                        ...current,
+                        freeCancellationCutoffDays: Number(event.target.value),
+                      }))
+                    }
+                    className="mt-2 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-[#142B3B]"
+                  />
+                </label>
+                <label className="block text-sm font-semibold text-slate-700">
+                  Refund percentage (%)
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={settingsDraft.refundPercent}
+                    onChange={(event) =>
+                      setSettingsDraft((current) => ({
+                        ...current,
+                        refundPercent: Number(event.target.value),
+                      }))
+                    }
+                    className="mt-2 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-[#142B3B]"
+                  />
+                </label>
+              </div>
+              <div className="border-t border-border pt-6">
+                <label className="block text-sm font-semibold text-slate-700">
+                  Cancellation and refund policy
+                  <textarea
+                    rows={3}
+                    value={settingsDraft.cancellationPolicy}
+                    onChange={(event) =>
+                      setSettingsDraft((current) => ({
+                        ...current,
+                        cancellationPolicy: event.target.value,
+                      }))
+                    }
+                    className="mt-2 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm text-[#142B3B]"
+                  />
+                </label>
+              </div>
+              <div className="flex justify-end border-t border-border pt-5">
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#C5A46D] px-5 py-2.5 text-sm font-bold text-[#142B3B] transition hover:bg-[#D5B980] disabled:opacity-60"
+                >
+                  <Save className="h-4 w-4" />
+                  {savingSettings ? "Saving..." : "Save settings"}
+                </button>
+              </div>
+            </form>
+          </section>
         )}
       </div>
 

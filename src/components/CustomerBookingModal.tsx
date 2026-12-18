@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CalendarDays, CheckCircle2, Users } from "lucide-react";
+import { CalendarDays, Users } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +13,6 @@ import { PhoneInput } from "@/components/PhoneInput";
 import { TravelVibeField } from "@/components/TravelVibeField";
 import { buildTravelVibeBio } from "@/lib/travel-vibe";
 import { readStoredPhone, toE164, validatePhone } from "@/lib/phone";
-import { otpProvider, type OtpSendResult } from "@/lib/otp";
 import type { EstimatedBreakdown } from "@/lib/trip-estimate";
 import { supabase } from "@/lib/supabase";
 import { saveCustomerProfile, storedPhoneCountryCode } from "@/lib/customer-profile";
@@ -156,7 +155,7 @@ export function CustomerBookingModal({
     phoneCountryCode: "IN",
     phoneVerified: false,
     phoneVerifiedAt: "",
-    otpMode: "demo",
+    otpMode: "sms",
     date: initialDate,
     guests: initialGuests,
     policyAcceptedAt: "",
@@ -172,16 +171,6 @@ export function CustomerBookingModal({
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [vibeSelection, setVibeSelection] = useState<string[]>([]);
   const [vibeNote, setVibeNote] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpCode, setOtpCode] = useState("");
-  const [otpMessage, setOtpMessage] = useState("");
-  const [otpDelivery, setOtpDelivery] = useState<Extract<OtpSendResult, { status: "sent" }> | null>(
-    null,
-  );
-  const [otpSending, setOtpSending] = useState(false);
-  const [otpVerifying, setOtpVerifying] = useState(false);
-  const [clock, setClock] = useState(Date.now());
-  const otpRequestId = useRef(0);
   const nameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
@@ -192,7 +181,6 @@ export function CustomerBookingModal({
   useEffect(() => {
     if (!open) return;
     let active = true;
-    otpRequestId.current += 1;
     setDetails({
       name: "",
       email: "",
@@ -200,7 +188,7 @@ export function CustomerBookingModal({
       phoneCountryCode: "IN",
       phoneVerified: false,
       phoneVerifiedAt: "",
-      otpMode: "demo",
+      otpMode: "sms",
       date: initialDate,
       guests: initialGuests,
       policyAcceptedAt: "",
@@ -217,12 +205,6 @@ export function CustomerBookingModal({
     const storedVibe = readStoredTravelVibe();
     setVibeSelection(storedVibe?.vibes ?? []);
     setVibeNote(storedVibe?.note ?? "");
-    setOtpSent(false);
-    setOtpCode("");
-    setOtpMessage("");
-    setOtpDelivery(null);
-    setOtpSending(false);
-    setOtpVerifying(false);
 
     void (async () => {
       if (!supabase) return;
@@ -264,11 +246,6 @@ export function CustomerBookingModal({
 
     return () => { active = false; };
   }, [open, initialDate, initialGuests]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setClock(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   // The picked vibe is written as soon as it is built, so the home page strip
   // is personalised even if the visitor closes the modal without booking.
@@ -329,8 +306,6 @@ export function CustomerBookingModal({
         nextErrors.phone = "Please enter your phone number to confirm booking.";
       } else if (!phoneValidation.valid) {
         nextErrors.phone = phoneValidation.message;
-      } else if (!details.phoneVerified) {
-        nextErrors.phone = "Please verify your phone number before confirming booking.";
       }
       if (!details.date || details.date < todayAsDateInputValue()) {
         nextErrors.date = "Please choose a travel date that is today or later.";
@@ -378,6 +353,8 @@ export function CustomerBookingModal({
       setSubmitting(true);
       let activeSession = session;
 
+      const vibeBio = buildTravelVibeBio(vibeSelection, vibeNote).trim();
+
       if (!activeSession) {
         if (accountMode === "create") {
           const { data, error: signUpError } = await supabase.auth.signUp({
@@ -388,7 +365,7 @@ export function CustomerBookingModal({
                 full_name: details.name.trim(),
                 phone: e164Phone,
                 phone_country_code: storedPhoneCountryCode(details.phoneCountryCode, e164Phone),
-                bio: "",
+                bio: vibeBio,
               },
               emailRedirectTo: `${window.location.origin}/plan?book=true`,
             },
@@ -406,8 +383,6 @@ export function CustomerBookingModal({
       }
 
       if (!activeSession) throw new Error("Sign in to your customer account before booking.");
-
-      const vibeBio = buildTravelVibeBio(vibeSelection, vibeNote).trim();
 
       await saveCustomerProfile(activeSession.user.id, {
         fullName: details.name,
@@ -456,7 +431,6 @@ export function CustomerBookingModal({
   };
 
   const updatePhone = (next: { countryCode: string; nationalNumber: string }) => {
-    otpRequestId.current += 1;
     setDetails((current) => ({
       ...current,
       phone: next.nationalNumber,
@@ -464,12 +438,6 @@ export function CustomerBookingModal({
       phoneVerified: false,
       phoneVerifiedAt: "",
     }));
-    setOtpSent(false);
-    setOtpCode("");
-    setOtpDelivery(null);
-    setOtpSending(false);
-    setOtpVerifying(false);
-    setOtpMessage("");
     setError("");
     clearFieldError("phone");
   };
@@ -488,9 +456,6 @@ export function CustomerBookingModal({
       phoneVerified: false,
       phoneVerifiedAt: "",
     }));
-    setOtpSent(false);
-    setOtpCode("");
-    setOtpMessage("");
     setFieldErrors((current) => {
       const next = { ...current };
       delete next.name;
@@ -519,69 +484,6 @@ export function CustomerBookingModal({
 
   const phoneValidation = validatePhone(details.phoneCountryCode, details.phone);
   const e164Phone = phoneValidation.valid ? toE164(details.phoneCountryCode, details.phone) : "";
-
-  const sendOtp = async () => {
-    const requestId = otpRequestId.current;
-    setOtpSending(true);
-    try {
-      const result = await otpProvider.sendOtp(e164Phone);
-      if (requestId !== otpRequestId.current) return;
-      if (result.status === "resend-wait") {
-        setOtpMessage(
-          `You can resend the code in ${Math.ceil((result.resendAt - Date.now()) / 1000)} seconds.`,
-        );
-        return;
-      }
-      setOtpSent(true);
-      setOtpDelivery(result);
-      setDetails((current) => ({ ...current, otpMode: result.mode }));
-      setOtpMessage("");
-      setOtpCode("");
-    } catch (caught) {
-      if (requestId === otpRequestId.current) {
-        setOtpMessage(
-          caught instanceof Error ? caught.message : "Could not send an OTP. Try again.",
-        );
-      }
-    } finally {
-      if (requestId === otpRequestId.current) setOtpSending(false);
-    }
-  };
-
-  const verifyOtp = async () => {
-    if (otpCode.length !== 6) {
-      setOtpMessage("Enter the 6-digit code.");
-      return;
-    }
-    const requestId = otpRequestId.current;
-    setOtpVerifying(true);
-    try {
-      const result = await otpProvider.verifyOtp(e164Phone, otpCode);
-      if (requestId !== otpRequestId.current) return;
-      if (result.status === "verified") {
-        setDetails((current) => ({
-          ...current,
-          phoneVerified: true,
-          phoneVerifiedAt: new Date().toISOString(),
-        }));
-        setOtpMessage("");
-      } else if (result.status === "wrong") {
-        setOtpMessage("That code is incorrect. Try again.");
-      } else if (result.status === "expired") {
-        setOtpMessage("This code has expired. Send a new OTP.");
-      } else {
-        setOtpMessage("Verification is locked for 5 minutes after 5 incorrect attempts.");
-      }
-    } catch (caught) {
-      if (requestId === otpRequestId.current) {
-        setOtpMessage(
-          caught instanceof Error ? caught.message : "Could not verify the OTP. Try again.",
-        );
-      }
-    } finally {
-      if (requestId === otpRequestId.current) setOtpVerifying(false);
-    }
-  };
 
   const input =
     "w-full rounded-xl border border-border bg-background px-4 py-3 text-sm outline-hidden transition focus:border-accent";
@@ -614,8 +516,7 @@ export function CustomerBookingModal({
           </p>
           <DialogTitle className="font-display text-2xl">Sign up or sign in to book</DialogTitle>
           <DialogDescription>
-            Add your contact details to create a local customer profile or continue as a returning
-            customer. Your details are saved in this browser.
+            Sign up or sign in with your WanderWorld account to submit your booking request.
           </DialogDescription>
         </DialogHeader>
 
@@ -794,68 +695,6 @@ export function CustomerBookingModal({
               showValidationMessage={false}
             />
             {fieldMessage("phone")}
-            {!details.phoneVerified && phoneValidation.valid && (
-              <button
-                type="button"
-                onClick={sendOtp}
-                disabled={
-                  otpSending || !e164Phone || (otpDelivery !== null && clock < otpDelivery.resendAt)
-                }
-                className="mt-3 rounded-xl border border-accent px-4 py-2 text-sm font-semibold text-accent disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {otpSending ? "Sending..." : otpSent ? "Resend OTP" : "Send OTP"}
-              </button>
-            )}
-            {details.phoneVerified ? (
-              <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-900">
-                <CheckCircle2 className="h-4 w-4" /> Verified
-              </span>
-            ) : otpSent ? (
-              <div className="mt-3 space-y-3">
-                {otpDelivery?.mode === "demo" && otpDelivery.demoCode ? (
-                  <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
-                    Demo mode: no SMS is sent. Your OTP is {otpDelivery.demoCode}
-                  </p>
-                ) : (
-                  <p className="rounded-xl border border-border bg-muted p-3 text-sm">
-                    OTP sent. Enter the code you received.
-                  </p>
-                )}
-                <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
-                  <input
-                    aria-label="6-digit OTP"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(event) =>
-                      setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 6))
-                    }
-                    className={`${input} min-w-0 sm:flex-1`}
-                    placeholder="6-digit code"
-                  />
-                  <button
-                    type="button"
-                    onClick={verifyOtp}
-                    disabled={otpVerifying}
-                    className="shrink-0 rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-accent-foreground"
-                  >
-                    {otpVerifying ? "Verifying..." : "Verify"}
-                  </button>
-                </div>
-                {otpDelivery && clock < otpDelivery.resendAt && (
-                  <p className="text-xs text-muted-foreground">
-                    Resend available in {Math.ceil((otpDelivery.resendAt - clock) / 1000)} seconds.
-                  </p>
-                )}
-              </div>
-            ) : null}
-            {otpMessage && (
-              <p role="alert" className="mt-2 text-sm font-medium text-destructive">
-                {otpMessage}
-              </p>
-            )}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">

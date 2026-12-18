@@ -15,28 +15,49 @@ import { supabase } from "@/lib/supabase";
 const SETTINGS_TABLE = "business_settings";
 const SETTINGS_ROW_ID = "default";
 const SETTINGS_STORAGE_KEY = "wwz_admin_settings";
+export const DEFAULT_CANCELLATION_POLICY =
+  "Free cancellation up to 3 days before departure; 50% refund thereafter.";
+
+export type LiveAdminSettings = AdminSettings & {
+  businessName?: string;
+  refundPercent?: number;
+  contactPhone?: string;
+  contactEmail?: string;
+  companyPhone?: string;
+  companyEmail?: string;
+};
 
 type SettingsRow = Record<string, unknown>;
+
+function withDefaultSettings(patch?: Partial<LiveAdminSettings>): LiveAdminSettings {
+  const merged = { ...DEFAULT_ADMIN_SETTINGS, ...patch } as LiveAdminSettings;
+  if (!merged.cancellationPolicy?.trim()) {
+    merged.cancellationPolicy = DEFAULT_CANCELLATION_POLICY;
+  }
+  return merged;
+}
 
 const toSnakeKey = (key: string) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
 const toCamelKey = (key: string) => key.replace(/_([a-z0-9])/g, (_, letter: string) => letter.toUpperCase());
 
 /** camelCase settings → snake_case columns. */
-function settingsToRow(settings: AdminSettings): SettingsRow {
+function settingsToRow(settings: LiveAdminSettings): SettingsRow {
   const row: SettingsRow = { id: SETTINGS_ROW_ID };
-  for (const [key, value] of Object.entries(settings)) row[toSnakeKey(key)] = value;
+  for (const [key, value] of Object.entries(settings)) {
+    if (value !== undefined) row[toSnakeKey(key)] = value;
+  }
   return row;
 }
 
 /** snake_case columns → partial camelCase settings, ignoring bookkeeping columns. */
-function rowToSettings(row: SettingsRow): Partial<AdminSettings> {
+function rowToSettings(row: SettingsRow): Partial<LiveAdminSettings> {
   const patch: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(row)) {
     if (key === "id" || key === "created_at" || key === "updated_at") continue;
     patch[toCamelKey(key)] = value;
   }
-  return patch as Partial<AdminSettings>;
+  return patch as Partial<LiveAdminSettings>;
 }
 
 function canUseStorage(): boolean {
@@ -52,7 +73,7 @@ function writeSettingsCache(settings: AdminSettings) {
   }
 }
 
-async function fetchRemoteSettings(): Promise<Partial<AdminSettings> | null> {
+async function fetchRemoteSettings(): Promise<Partial<LiveAdminSettings> | null> {
   if (!supabase) return null;
   const { data, error } = await supabase.from(SETTINGS_TABLE).select("*").limit(1).maybeSingle();
   if (error) {
@@ -62,7 +83,7 @@ async function fetchRemoteSettings(): Promise<Partial<AdminSettings> | null> {
   return data ? rowToSettings(data as SettingsRow) : null;
 }
 
-async function pushRemoteSettings(settings: AdminSettings): Promise<string> {
+async function pushRemoteSettings(settings: LiveAdminSettings): Promise<string> {
   if (!supabase) return "Supabase is not configured, so the settings were only saved in this browser.";
   const { error } = await supabase
     .from(SETTINGS_TABLE)
@@ -73,7 +94,7 @@ async function pushRemoteSettings(settings: AdminSettings): Promise<string> {
 }
 
 export function useAdminSettings() {
-  const [settings, setSettings] = useState<AdminSettings>(DEFAULT_ADMIN_SETTINGS);
+  const [settings, setSettings] = useState<LiveAdminSettings>(() => withDefaultSettings());
   const [error, setError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -81,9 +102,9 @@ export function useAdminSettings() {
   // straight back to Supabase.
   const applyingLocallyRef = useRef(false);
 
-  const readLocalSettings = useCallback((): AdminSettings | null => {
+  const readLocalSettings = useCallback((): LiveAdminSettings | null => {
     try {
-      const next = readAdminSettings();
+      const next = withDefaultSettings(readAdminSettings());
       setError("");
       return next;
     } catch (caught) {
@@ -93,7 +114,7 @@ export function useAdminSettings() {
   }, []);
 
   /** Caches and announces settings without sending them back to Supabase. */
-  const applySettingsLocally = useCallback((next: AdminSettings) => {
+  const applySettingsLocally = useCallback((next: LiveAdminSettings) => {
     setSettings(next);
     applyingLocallyRef.current = true;
     writeSettingsCache(next);
@@ -115,7 +136,7 @@ export function useAdminSettings() {
       try {
         const remote = await fetchRemoteSettings();
         if (!active || !remote) return;
-        const merged = { ...DEFAULT_ADMIN_SETTINGS, ...remote } as AdminSettings;
+        const merged = withDefaultSettings(remote);
         applySettingsLocally(merged);
       } finally {
         if (active) setLoading(false);
@@ -154,8 +175,8 @@ export function useAdminSettings() {
    * does not undo the local change.
    */
   const saveSettings = useCallback(
-    async (patch: Partial<AdminSettings>): Promise<boolean> => {
-      const next = { ...settings, ...patch } as AdminSettings;
+    async (patch: Partial<LiveAdminSettings>): Promise<boolean> => {
+      const next = withDefaultSettings({ ...settings, ...patch });
       setSaveError("");
       applySettingsLocally(next);
       const message = await pushRemoteSettings(next);
