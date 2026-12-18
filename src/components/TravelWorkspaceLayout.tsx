@@ -16,7 +16,7 @@ import {
   ChevronRight,
   Globe,
 } from "lucide-react";
-import { useDemoAuth } from "@/lib/demo-auth";
+import { supabase } from "@/lib/supabase";
 import { CurrencySelect } from "@/components/CurrencySelect";
 
 interface LayoutProps {
@@ -36,23 +36,85 @@ const NAV_ITEMS = [
   { label: "Settings", path: "/admin/settings", icon: Settings },
 ];
 
+interface WorkspaceUser {
+  id: string;
+  fullName: string;
+  email: string;
+}
+
 export function TravelWorkspaceLayout({ title, subtitle, children }: LayoutProps) {
   const navigate = useNavigate();
-  const { user, isAuthenticated, isLoading, logout } = useDemoAuth();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
+  const [user, setUser] = useState<WorkspaceUser | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  const isAuthenticated = Boolean(user);
+
+  useEffect(() => {
+    let active = true;
+    if (!supabase) {
+      setIsLoading(false);
+      return () => { active = false; };
+    }
+    const client = supabase;
+
+    const applySessionUser = (
+      authUser: { id: string; email?: string | undefined; user_metadata?: Record<string, unknown> | undefined } | null,
+    ) => {
+      if (!active) return;
+      if (!authUser) {
+        setUser(null);
+        setIsLoading(false);
+        return;
+      }
+      const meta = authUser.user_metadata ?? {};
+      const metaFullName =
+        typeof meta["full_name"] === "string"
+          ? meta["full_name"].trim()
+          : typeof meta["name"] === "string"
+            ? meta["name"].trim()
+            : "";
+      const email = authUser.email ?? "";
+      setUser({
+        id: authUser.id,
+        fullName: metaFullName || email || "Member",
+        email,
+      });
+      setIsLoading(false);
+    };
+
+    void client.auth.getSession().then(({ data, error }) => {
+      if (error) {
+        console.error("Supabase session check failed", error);
+        applySessionUser(null);
+        return;
+      }
+      applySessionUser(data.session?.user ?? null);
+    });
+
+    const { data: { subscription } } = client.auth.onAuthStateChange((_event, session) => {
+      applySessionUser(session?.user ?? null);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
-      navigate({ to: "/admin/login" });
+      void navigate({ to: "/admin/login" });
     }
   }, [isAuthenticated, isLoading, navigate]);
 
-  const handleLogout = () => {
-    logout();
-    navigate({ to: "/admin/login" });
+  const handleLogout = async () => {
+    await supabase?.auth.signOut();
+    setUser(null);
+    void navigate({ to: "/admin/login" });
   };
 
   if (isLoading || !isAuthenticated) {
@@ -151,7 +213,7 @@ export function TravelWorkspaceLayout({ title, subtitle, children }: LayoutProps
 
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => void handleLogout()}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-red-300 hover:bg-red-500/20 hover:text-red-200 cursor-pointer"
           >
             <LogOut className="w-4 h-4 shrink-0" />

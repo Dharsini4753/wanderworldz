@@ -208,12 +208,16 @@ export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [hydrated, setHydrated] = useState(false);
 
   const skipInitialBookingsSaveRef = React.useRef(true);
+  const authUserIdRef = React.useRef<string | null>(null);
+  const wishlistRef = React.useRef<string[]>([]);
 
   // Loading here rather than in a useState initialiser keeps server rendering
   // and the first client render identical, and avoids touching storage at all
   // when `window` is missing.
   useEffect(() => {
-    setWishlist(readStoredArray('wwz_wishlist', []));
+    const initialWishlist = readStoredArray<string>('wwz_wishlist', []);
+    wishlistRef.current = initialWishlist;
+    setWishlist(initialWishlist);
     setBookings(loadSavedBookings());
     setReviews(readStoredArray('wwz_reviews', []));
     setHydrated(true);
@@ -251,12 +255,30 @@ export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ) => {
       if (!active) return;
       if (!user) {
+        authUserIdRef.current = null;
         setUserProfile(withSavedPhone(EMPTY_PROFILE));
         return;
       }
+      authUserIdRef.current = user.id;
       try {
-        const row = await loadCustomerProfile(user.id);
+        const [row, wishlistResult] = await Promise.all([
+          loadCustomerProfile(user.id),
+          client
+            .from("profiles")
+            .select("wishlist")
+            .eq("id", user.id)
+            .maybeSingle(),
+        ]);
         if (!active) return;
+        if (wishlistResult.error) {
+          console.error("Supabase wishlist load failed", wishlistResult.error);
+        } else if (Array.isArray((wishlistResult.data as { wishlist?: unknown } | null)?.wishlist)) {
+          const remoteWishlist = ((wishlistResult.data as { wishlist: unknown[] }).wishlist).filter(
+            (item): item is string => typeof item === "string",
+          );
+          wishlistRef.current = remoteWishlist;
+          setWishlist(remoteWishlist);
+        }
         if (row) {
           const countryCode = phoneSelectorCountryCode(row.phone_country_code, row.phone ?? "");
           const storedPhone = readStoredPhone(row.phone ?? "", countryCode);
@@ -296,7 +318,10 @@ export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!isAuthSessionMissing(authError)) {
           console.error("Supabase profile session lookup failed", authError);
         }
-        if (active) setUserProfile(withSavedPhone(EMPTY_PROFILE));
+        if (active) {
+          authUserIdRef.current = null;
+          setUserProfile(withSavedPhone(EMPTY_PROFILE));
+        }
         return;
       }
       await syncProfileForUser(authData.user);
@@ -329,7 +354,25 @@ export const WanderProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const toggleWishlist = (item: string) => {
-    setWishlist(prev => prev.includes(item) ? prev.filter(i => i !== item) : [...prev, item]);
+    const current = wishlistRef.current;
+    const next = current.includes(item)
+      ? current.filter((i) => i !== item)
+      : [...current, item];
+    wishlistRef.current = next;
+    setWishlist(next);
+
+    const userId = authUserIdRef.current;
+    if (supabase && userId) {
+      void supabase
+        .from("profiles")
+        .update({ wishlist: next })
+        .eq("id", userId)
+        .then(({ error }) => {
+          if (error) {
+            console.error("Supabase wishlist save failed", error);
+          }
+        });
+    }
   };
 
   const addBooking = (newBooking: Omit<Booking, 'id' | 'status'>) => {
