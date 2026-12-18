@@ -48,7 +48,12 @@ import {
   TripCustomisation,
   type TripPlanSelection,
 } from "@/components/TripCustomisation";
-import { getStayOptions } from "@/lib/stays-service";
+import {
+  getStayOptions,
+  STAYS_CHANGED_EVENT,
+  STAYS_STORAGE_KEY,
+  syncStayOverridesFromSupabase,
+} from "@/lib/stays-service";
 import type { StayOption } from "@/data/stays";
 import { getPackageRates } from "@/lib/package-rates-service";
 import { getNearbyPlaces } from "@/data/nearby";
@@ -297,6 +302,21 @@ function Plan() {
   const [done, setDone] = useState<string | null>(null);
   const [completedCustomerName, setCompletedCustomerName] = useState("");
   const [budgetLimitUsd, setBudgetLimitUsd] = useState<number | null>(null);
+  const [staysRevision, setStaysRevision] = useState(0);
+
+  useEffect(() => {
+    const bumpStays = () => setStaysRevision((revision) => revision + 1);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === STAYS_STORAGE_KEY) bumpStays();
+    };
+    window.addEventListener(STAYS_CHANGED_EVENT, bumpStays);
+    window.addEventListener("storage", onStorage);
+    void syncStayOverridesFromSupabase();
+    return () => {
+      window.removeEventListener(STAYS_CHANGED_EVENT, bumpStays);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     const nextDestination = resolvePlanDestination(search);
@@ -387,6 +407,7 @@ function Plan() {
     selectedStay,
     selection.selectedNearby,
   );
+  const bookingEstimate = packageEstimate;
   const budgetEstimates = useMemo<DestinationBudgetEstimate[]>(
     () =>
       destinations.map((destination) => {
@@ -419,7 +440,7 @@ function Plan() {
           totalUsd: Number.isFinite(estimate.totalUsd) ? estimate.totalUsd : null,
         };
       }),
-    [from, passengers, transport, selection.nights],
+    [from, passengers, transport, selection.nights, staysRevision],
   );
   const availableBudgetEstimates = useMemo(
     () =>
@@ -804,6 +825,64 @@ function Plan() {
             )}
           </section>
 
+          <section className="rounded-3xl bg-card p-7 shadow-card" aria-labelledby="plan-hotel-stay-heading">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 id="plan-hotel-stay-heading" className="font-display text-2xl">
+                Hotel stay
+              </h2>
+              <span className="text-xs text-muted-foreground">
+                {selection.rooms} {selection.rooms === 1 ? "room" : "rooms"} · {selection.nights}{" "}
+                {selection.nights === 1 ? "night" : "nights"}
+              </span>
+            </div>
+            <div
+              className="mt-4 grid gap-3 md:grid-cols-3"
+              role="radiogroup"
+              aria-label="Hotel stay"
+            >
+              {destinationStayOptions.map((option) => {
+                const isSelected = selectedStay.id === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    onClick={() =>
+                      setSelection((current) => ({ ...current, stayOptionId: option.id }))
+                    }
+                    className={`${choice(isSelected)} flex flex-col justify-between gap-3`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-full bg-accent/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-accent">
+                          {option.tier}
+                        </span>
+                        <span className="text-xs font-semibold text-foreground">
+                          {money(option.estimatedPricePerRoomPerNight / INR_PER_USD)}/night
+                        </span>
+                      </div>
+                      <p className="mt-2 font-semibold text-foreground">{option.name}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{option.area}</p>
+                      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                        {option.description}
+                      </p>
+                    </div>
+                    {option.highlights.length > 0 && (
+                      <ul className="flex flex-wrap gap-1.5 border-t border-border pt-2 text-[11px] text-muted-foreground">
+                        {option.highlights.map((highlight) => (
+                          <li key={highlight} className="rounded-md bg-muted px-2 py-0.5">
+                            {highlight}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           <TripCustomisation
             destinationId={dest.id}
             destinationName={summaryToName}
@@ -898,13 +977,61 @@ function Plan() {
                     </div>
                   ))}
                 </dl>
-                <div className="mt-3 flex items-end justify-between gap-4">
+                <div className="mt-5 border-t border-hero-foreground/15 pt-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-hero-foreground">
+                    Trip cost summary
+                  </p>
+                  <dl className="mt-3 space-y-2.5 text-sm">
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-hero-foreground/85">Travel</dt>
+                      <dd className="shrink-0 font-medium">
+                        {money(bookingEstimate.travel / INR_PER_USD)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-hero-foreground/85">
+                        Stay ({selectedStay.tier} · {selection.nights}n · {selection.rooms}{" "}
+                        {selection.rooms === 1 ? "room" : "rooms"})
+                      </dt>
+                      <dd className="shrink-0 font-medium">
+                        {money(bookingEstimate.stay / INR_PER_USD)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-hero-foreground/85">Meals</dt>
+                      <dd className="shrink-0 font-medium">
+                        {money(bookingEstimate.meals / INR_PER_USD)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-hero-foreground/85">Sightseeing</dt>
+                      <dd className="shrink-0 font-medium">
+                        {money(bookingEstimate.sightseeing / INR_PER_USD)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-hero-foreground/85">Local transport</dt>
+                      <dd className="shrink-0 font-medium">
+                        {money(bookingEstimate.localTransport / INR_PER_USD)}
+                      </dd>
+                    </div>
+                    {bookingEstimate.serviceCharge > 0 && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-hero-foreground/85">Service charge</dt>
+                        <dd className="shrink-0 font-medium">
+                          {money(bookingEstimate.serviceCharge / INR_PER_USD)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+                <div className="mt-4 flex items-end justify-between gap-4 border-t border-hero-foreground/15 pt-4">
                   <span className="text-sm">All-inclusive package total</span>
                   <span
                     className="font-display text-4xl text-accent transition-all"
                     data-testid="total"
                   >
-                    {money(packageEstimate.total / INR_PER_USD)}
+                    {money(bookingEstimate.total / INR_PER_USD)}
                   </span>
                 </div>
               </>

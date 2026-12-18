@@ -1,10 +1,68 @@
 import { stays, type StayOption } from "@/data/stays";
+import { supabase } from "@/lib/supabase";
 
 export const STAYS_STORAGE_KEY = "wwz_stay_overrides";
 export const STAYS_CHANGED_EVENT = "wwz-stays-change";
 
+let initialSupabaseSyncStarted = false;
+
+function persistOverridesToSupabase(overrides: Record<string, StayOption[]>): void {
+  if (!supabase) return;
+  void supabase
+    .from("business_settings")
+    .upsert({ id: "default", custom_stays: overrides }, { onConflict: "id" })
+    .then(({ error }) => {
+      if (error) {
+        console.error("Failed to sync stay overrides to Supabase", error);
+      }
+    });
+}
+
+export async function syncStayOverridesFromSupabase(): Promise<Record<string, StayOption[]>> {
+  if (!supabase || typeof window === "undefined") {
+    try {
+      return readOverrides();
+    } catch {
+      return {};
+    }
+  }
+  const { data, error } = await supabase
+    .from("business_settings")
+    .select("custom_stays")
+    .eq("id", "default")
+    .maybeSingle();
+  if (error) {
+    console.error("Failed to load stay overrides from Supabase", error);
+    try {
+      return readOverrides();
+    } catch {
+      return {};
+    }
+  }
+  const remoteRaw = (data as { custom_stays?: unknown } | null)?.custom_stays;
+  if (!remoteRaw || typeof remoteRaw !== "object" || Array.isArray(remoteRaw)) {
+    try {
+      return readOverrides();
+    } catch {
+      return {};
+    }
+  }
+  const remote = remoteRaw as Record<string, StayOption[]>;
+  const nextJson = JSON.stringify(remote);
+  const currentJson = window.localStorage.getItem(STAYS_STORAGE_KEY);
+  if (currentJson !== nextJson) {
+    window.localStorage.setItem(STAYS_STORAGE_KEY, nextJson);
+    window.dispatchEvent(new Event(STAYS_CHANGED_EVENT));
+  }
+  return remote;
+}
+
 function readOverrides(): Record<string, StayOption[]> {
   if (typeof window === "undefined") return {};
+  if (supabase && !initialSupabaseSyncStarted) {
+    initialSupabaseSyncStarted = true;
+    void syncStayOverridesFromSupabase();
+  }
   const raw = window.localStorage.getItem(STAYS_STORAGE_KEY);
   if (!raw) return {};
   const value: unknown = JSON.parse(raw);
@@ -56,11 +114,14 @@ export function saveStayOptions(destinationId: string, options: StayOption[]): v
     throw new Error("Stay prices must increase from Budget to Premium.");
   }
   const overrides = readOverrides();
+  const nextOverrides = { ...overrides, [destinationId]: ordered };
+
   window.localStorage.setItem(
     STAYS_STORAGE_KEY,
-    JSON.stringify({ ...overrides, [destinationId]: ordered }),
+    JSON.stringify(nextOverrides),
   );
   window.dispatchEvent(new Event(STAYS_CHANGED_EVENT));
+  persistOverridesToSupabase(nextOverrides);
 }
 
 export function resetStayOptions(destinationId: string): void {
@@ -68,4 +129,5 @@ export function resetStayOptions(destinationId: string): void {
   delete overrides[destinationId];
   window.localStorage.setItem(STAYS_STORAGE_KEY, JSON.stringify(overrides));
   window.dispatchEvent(new Event(STAYS_CHANGED_EVENT));
+  persistOverridesToSupabase(overrides);
 }
