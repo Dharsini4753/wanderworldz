@@ -8,16 +8,19 @@ import {
   Heart,
   LayoutDashboard,
   LogOut,
+  MapPin,
   Menu,
   MessageSquareText,
   Package,
   Settings,
   UserRound,
   X,
+  XCircle,
 } from "lucide-react";
 import { useWander } from "../context/WanderContext";
 import type { AdminTab } from "../lib/admin-tabs";
 import { AdminNotificationBell } from "@/components/AdminNotificationBell";
+import { useAdminSettings } from "@/lib/use-admin-settings";
 
 interface AdminLayoutProps {
   activeTab: AdminTab;
@@ -26,6 +29,7 @@ interface AdminLayoutProps {
   theme: "light" | "dark";
   pendingBookingCount: number;
   completedBookingCount?: number;
+  cancelledBookingCount?: number;
   upcomingReminderCount?: number;
   pageTitle: string;
   children: React.ReactNode;
@@ -34,11 +38,13 @@ interface AdminLayoutProps {
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "bookings", label: "Customer Bookings", icon: CalendarCheck },
-  { id: "customer-details", label: "Customer Details", icon: FolderCheck },
+  { id: "cancelled-bookings", label: "Cancelled Bookings", icon: XCircle },
+  { id: "customer-details", label: "Completed Tours", icon: FolderCheck },
   { id: "customers", label: "Customers", icon: ContactRound },
   { id: "wishlist", label: "Wishlist Analytics", icon: Heart },
   { id: "feedback", label: "Customer Feedback", icon: MessageSquareText },
-  { id: "packages", label: "Packages & Destinations", icon: Package },
+  { id: "packages", label: "Tour Packages", icon: Package },
+  { id: "destinations", label: "Destinations", icon: MapPin },
   { id: "profile", label: "Admin Profile", icon: UserRound },
   { id: "settings", label: "Settings", icon: Settings },
 ] as const;
@@ -50,15 +56,17 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   theme,
   pendingBookingCount,
   completedBookingCount = 0,
+  cancelledBookingCount = 0,
   upcomingReminderCount = 0,
   pageTitle,
   children,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { userProfile } = useWander();
+  const { settings } = useAdminSettings();
   const currentPage =
     pageTitle || NAV_ITEMS.find((item) => item.id === activeTab)?.label || "Dashboard";
-  const accountName = userProfile.name || "Dharsini";
+  const accountName = settings.adminName?.trim() || userProfile.name || "Dharsini";
   const initials = accountName.trim().charAt(0).toUpperCase() || "W";
 
   const handleNavigation = (tab: AdminTab) => {
@@ -115,6 +123,16 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 }`}
               >
                 {completedBookingCount}
+              </span>
+            )}
+            {item.id === "cancelled-bookings" && cancelledBookingCount > 0 && (
+              <span
+                aria-label={`${cancelledBookingCount} cancelled booking${cancelledBookingCount === 1 ? "" : "s"}`}
+                className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold ${
+                  isActive ? "bg-[#142B3B]/10 text-[#142B3B]" : "bg-rose-400/20 text-rose-200"
+                }`}
+              >
+                {cancelledBookingCount}
               </span>
             )}
           </button>

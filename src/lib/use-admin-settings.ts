@@ -13,18 +13,32 @@ import { supabase } from "@/lib/supabase";
  * `readAdminSettings()` keep working without a round trip.
  */
 const SETTINGS_TABLE = "business_settings";
-const SETTINGS_ROW_ID = "default";
+const SETTINGS_ROW_ID = true;
 const SETTINGS_STORAGE_KEY = "wwz_admin_settings";
 export const DEFAULT_CANCELLATION_POLICY =
   "Free cancellation up to 3 days before departure; 50% refund thereafter.";
 
+export type CustomDestinationSetting = {
+  id: string;
+  name: string;
+  country: string;
+  region?: string;
+  category: string;
+  rating: number;
+  days: number;
+  image: string;
+  blurb: string;
+};
+
 export type LiveAdminSettings = AdminSettings & {
   businessName?: string;
   refundPercent?: number;
-  contactPhone?: string;
-  contactEmail?: string;
+  adminName?: string;
   companyPhone?: string;
   companyEmail?: string;
+  contactPhone?: string;
+  contactEmail?: string;
+  customDestinations?: CustomDestinationSetting[];
 };
 
 type SettingsRow = Record<string, unknown>;
@@ -75,7 +89,11 @@ function writeSettingsCache(settings: AdminSettings) {
 
 async function fetchRemoteSettings(): Promise<Partial<LiveAdminSettings> | null> {
   if (!supabase) return null;
-  const { data, error } = await supabase.from(SETTINGS_TABLE).select("*").limit(1).maybeSingle();
+  const { data, error } = await supabase
+    .from(SETTINGS_TABLE)
+    .select("*")
+    .eq("id", SETTINGS_ROW_ID)
+    .maybeSingle();
   if (error) {
     console.error("Could not load business settings from Supabase", error);
     return null;

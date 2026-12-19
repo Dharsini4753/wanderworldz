@@ -13,13 +13,17 @@ import {
   MapPin,
   Pencil,
   Phone,
+  Plus,
   RotateCcw,
   Save,
   Search,
   ShieldCheck,
   Sparkles,
   Star,
+  Trash2,
   Users,
+  X,
+  XCircle,
 } from "lucide-react";
 import { useWander } from "../../context/WanderContext";
 import { AdminLayout } from "../../components/AdminLayout";
@@ -65,7 +69,11 @@ import {
 } from "../../lib/customer-bookings";
 import { cleanBookingArray, isBookingDeleted, readDeletedBookingIds } from "../../lib/deleted-bookings";
 import { buildWhatsAppLink } from "../../lib/booking-payments";
-import { useAdminSettings, DEFAULT_CANCELLATION_POLICY } from "../../lib/use-admin-settings";
+import {
+  useAdminSettings,
+  DEFAULT_CANCELLATION_POLICY,
+  type CustomDestinationSetting,
+} from "../../lib/use-admin-settings";
 import { useCurrency } from "../../lib/currency";
 import { PhoneInput } from "../../components/PhoneInput";
 import { formatForDisplay, readStoredPhone, toE164, validatePhone } from "../../lib/phone";
@@ -266,8 +274,50 @@ type ProfileErrors = {
 type AdminTheme = "light" | "dark";
 
 const ADMIN_THEME_STORAGE_KEY = "wwz_admin_theme";
+const ADMIN_PROFILE_STORAGE_KEY = "wwz_admin_profile";
+const CUSTOM_DESTINATIONS_STORAGE_KEY = "wwz_custom_destinations";
 /** Shown in place of an administrator phone number until one is entered. */
 const ADMIN_FALLBACK_PHONE = "+919842173650";
+
+function readStoredCustomDestinations(): CustomDestinationSetting[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_DESTINATIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CustomDestinationSetting[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function readStoredAdminProfile(): {
+  name?: string;
+  email?: string;
+  phone?: string;
+  phoneCountryCode?: string;
+  bio?: string;
+} | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw =
+      window.localStorage.getItem(ADMIN_PROFILE_STORAGE_KEY) ??
+      window.localStorage.getItem("wwz_profile");
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as {
+          name?: string;
+          email?: string;
+          phone?: string;
+          phoneCountryCode?: string;
+          bio?: string;
+        })
+      : null;
+  } catch {
+    return null;
+  }
+}
 const ADMIN_FOLLOW_UP_STATUSES: AdminFollowUpStatus[] = [
   "Pending Follow-up",
   "Contacted",
@@ -491,6 +541,16 @@ function formatBookingDate(value: string) {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
 }
 
+function formatDdMmYyyy(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const dd = String(date.getDate()).padStart(2, "0");
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  return `${dd}/${mm}/${date.getFullYear()}`;
+}
+
 function formatBookedAt(value?: string) {
   if (!value) return "Not recorded";
   const date = new Date(value);
@@ -571,27 +631,29 @@ type UpcomingTripsAlertBannerProps = {
   alerts: Array<{ booking: AdminBooking; daysRemaining: number }>;
   money: (amount: number) => string;
   onViewBookings?: () => void;
+  onSelectBooking?: (booking: AdminBooking) => void;
 };
 
 function UpcomingTripsAlertBanner({
   alerts,
   money,
   onViewBookings,
+  onSelectBooking,
 }: UpcomingTripsAlertBannerProps) {
   if (alerts.length === 0) return null;
   return (
     <section
       aria-label="Upcoming Trips Alert"
-      className="rounded-2xl border-2 border-[#C5A46D] bg-[#142B3B] p-5 text-white shadow-lg sm:p-6"
+      className="rounded-2xl border-2 border-[#C5A46D] bg-[#142B3B] p-4 text-white shadow-lg sm:p-5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-4">
-        <div className="flex items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#C5A46D] text-[#142B3B]">
-            <CalendarClock className="h-5 w-5" />
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-3">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#C5A46D] text-[#142B3B]">
+            <CalendarClock className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="font-display text-xl font-semibold text-white">Upcoming Trips Alert</h2>
-            <p className="text-xs text-[#E4C98F]">
+            <h2 className="font-display text-lg font-semibold text-white">Upcoming Trips Alert</h2>
+            <p className="text-[11px] text-[#E4C98F]">
               {alerts.length} active trip{alerts.length === 1 ? "" : "s"} departing within the next
               3 days
             </p>
@@ -601,44 +663,34 @@ function UpcomingTripsAlertBanner({
           <button
             type="button"
             onClick={onViewBookings}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#C5A46D] px-4 py-2 text-xs font-bold text-[#142B3B] transition hover:bg-[#D5B980]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#C5A46D] px-3.5 py-1.5 text-xs font-bold text-[#142B3B] transition hover:bg-[#D5B980]"
           >
             Open Customer Bookings <ArrowRight className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
         {alerts.map(({ booking, daysRemaining }) => {
           const fullyPaid = isBookingFullyPaid(booking);
           const customerName = booking.fullName || booking.customerName || "Customer";
+          const balanceSummary = fullyPaid
+            ? "Balance Paid"
+            : `Balance Pending${booking.balanceAmount ? ` · ${money(booking.balanceAmount)}` : ""}`;
           return (
-            <div
+            <button
               key={booking.id}
-              className="flex flex-col justify-between gap-3 rounded-xl border border-white/15 bg-white/10 p-4"
+              type="button"
+              onClick={() => onSelectBooking?.(booking)}
+              className="flex flex-col gap-1.5 rounded-xl border border-white/15 bg-white/10 p-3 text-left transition hover:border-[#C5A46D] hover:bg-white/15"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="rounded-full bg-amber-300 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#142B3B]">
-                  {formatUpcomingStartLabel(daysRemaining)}
-                </span>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                    fullyPaid
-                      ? "bg-emerald-200 text-emerald-950"
-                      : "bg-rose-200 text-rose-950"
-                  }`}
-                >
-                  {fullyPaid
-                    ? "Balance Paid"
-                    : `Balance Pending${booking.balanceAmount ? ` · ${money(booking.balanceAmount)}` : ""}`}
-                </span>
-              </div>
-              <div>
-                <p className="font-semibold text-white">{customerName}</p>
-                <p className="mt-0.5 text-xs text-white/90">
-                  {booking.destination} · {formatBookingDate(booking.date)}
-                </p>
-              </div>
-            </div>
+              <span className="inline-flex w-fit items-center rounded-full bg-amber-300 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#142B3B]">
+                {formatUpcomingStartLabel(daysRemaining)} · {balanceSummary}
+              </span>
+              <span className="truncate text-sm font-semibold text-white">{customerName}</span>
+              <span className="truncate text-xs text-white/85">
+                {booking.destination} · {formatDdMmYyyy(booking.date)}
+              </span>
+            </button>
           );
         })}
       </div>
@@ -709,6 +761,74 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   const [toast, setToast] = useState("");
   const [toastKind, setToastKind] = useState<"success" | "error">("success");
   const { settings, saveSettings, saveError } = useAdminSettings();
+  const [selectedBookingInfo, setSelectedBookingInfo] = useState<AdminBooking | null>(null);
+  const [customDestinations, setCustomDestinations] = useState<CustomDestinationSetting[]>(
+    readStoredCustomDestinations,
+  );
+  const [destForm, setDestForm] = useState({
+    name: "",
+    country: "",
+    region: "",
+    category: "Culture",
+    days: 4,
+    rating: 4.8,
+    image: "",
+    blurb: "",
+  });
+  const [destFormError, setDestFormError] = useState("");
+  const [savingDestination, setSavingDestination] = useState(false);
+
+  const storedAdminProfile = readStoredAdminProfile();
+  const resolvedAdminPhone = readStoredPhone(
+    settings.companyPhone?.trim() ||
+      storedAdminProfile?.phone?.trim() ||
+      userProfile.phone.trim() ||
+      ADMIN_FALLBACK_PHONE,
+    storedAdminProfile?.phoneCountryCode || userProfile.phoneCountryCode,
+  );
+  const adminDisplayProfile = {
+    name:
+      settings.adminName?.trim() ||
+      storedAdminProfile?.name?.trim() ||
+      userProfile.name.trim() ||
+      "Dharsini",
+    email:
+      settings.companyEmail?.trim() ||
+      storedAdminProfile?.email?.trim() ||
+      userProfile.email.trim() ||
+      "concierge@wanderworldz.com",
+    phone: resolvedAdminPhone.e164,
+    phoneCountryCode: resolvedAdminPhone.countryCode,
+    bio: storedAdminProfile?.bio ?? userProfile.bio ?? "",
+  };
+
+  useEffect(() => {
+    if (!isProfileEditing) {
+      setProfileDraft(adminDisplayProfile);
+    }
+  }, [
+    isProfileEditing,
+    adminDisplayProfile.name,
+    adminDisplayProfile.email,
+    adminDisplayProfile.phone,
+    adminDisplayProfile.phoneCountryCode,
+    adminDisplayProfile.bio,
+  ]);
+
+  useEffect(() => {
+    if (Array.isArray(settings.customDestinations)) {
+      setCustomDestinations(settings.customDestinations);
+      try {
+        window.localStorage.setItem(
+          CUSTOM_DESTINATIONS_STORAGE_KEY,
+          JSON.stringify(settings.customDestinations),
+        );
+      } catch {
+        // Ignore storage quota errors.
+      }
+    }
+  }, [settings.customDestinations]);
+
   const [settingsDraft, setSettingsDraft] = useState({
     upiId: settings.upiId ?? "",
     advancePercent: settings.advancePercent ?? 75,
@@ -886,13 +1006,13 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   };
 
   const startProfileEditing = () => {
-    setProfileDraft(userProfile);
+    setProfileDraft(adminDisplayProfile);
     setProfileErrors({});
     setIsProfileEditing(true);
   };
 
   const discardProfileChanges = () => {
-    setProfileDraft(userProfile);
+    setProfileDraft(adminDisplayProfile);
     setProfileErrors({});
     setIsProfileEditing(false);
   };
@@ -930,7 +1050,27 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       bio: profileDraft.bio.trim(),
     };
     try {
-      await updateProfile(updatedProfile);
+      window.localStorage.setItem(ADMIN_PROFILE_STORAGE_KEY, JSON.stringify(updatedProfile));
+      window.localStorage.setItem("wwz_profile", JSON.stringify(updatedProfile));
+
+      const settingsSaved = await saveSettings({
+        adminName: name,
+        companyEmail: email,
+        companyPhone: phone,
+      });
+
+      if (supabase) {
+        const { data: authData } = await supabase.auth.getUser();
+        if (authData.user) {
+          await updateProfile(updatedProfile);
+        }
+      }
+
+      if (!settingsSaved) {
+        notify(saveError || "Saved locally; Supabase settings sync reported an error.", "error");
+      } else {
+        notify("Your profile changes have been saved.");
+      }
     } catch (caught) {
       console.error("Profile form save failed", caught);
       notify(caught instanceof Error ? caught.message : "Could not save your profile. Please try again.", "error");
@@ -939,7 +1079,6 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     setProfileDraft(updatedProfile);
     setProfileErrors({});
     setIsProfileEditing(false);
-    notify("Your profile changes have been saved.");
   };
 
   const handleConfirmBooking = (event: React.FormEvent<HTMLFormElement>) => {
@@ -957,10 +1096,91 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     notify(`Luxury trip to ${bookingModal.name} booked.`);
   };
 
-  const filteredDestinations = LUXURY_DESTINATIONS.filter(
+  const allCatalogDestinations: Array<LuxuryDestination & { isCustom?: boolean }> = [
+    ...customDestinations.map((item) => ({
+      id: item.id,
+      name: item.name,
+      country: item.country,
+      ...(item.region ? { region: item.region } : {}),
+      category: item.category,
+      price: "₹65,000",
+      image: item.image,
+      blurb: item.blurb,
+      desc: item.blurb,
+      rating: item.rating,
+      days: item.days,
+      isCustom: true,
+    })),
+    ...LUXURY_DESTINATIONS,
+  ];
+
+  const handleAddDestination = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = destForm.name.trim();
+    const country = destForm.country.trim();
+    const region = destForm.region.trim();
+    const blurb = destForm.blurb.trim();
+    if (!name || !country || !blurb) {
+      setDestFormError("Destination name, country, and description are required.");
+      return;
+    }
+    setDestFormError("");
+    setSavingDestination(true);
+    try {
+      const slugBase = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "destination";
+      const entry: CustomDestinationSetting = {
+        id: `${slugBase}-${Date.now().toString(36)}`,
+        name,
+        country,
+        ...(region ? { region } : {}),
+        category: destForm.category,
+        days: Math.max(1, Math.min(30, Number(destForm.days) || 4)),
+        rating: Math.max(1, Math.min(5, Number(destForm.rating) || 4.8)),
+        image:
+          destForm.image.trim() ||
+          "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=900&q=80",
+        blurb,
+      };
+      const next = [entry, ...customDestinations];
+      setCustomDestinations(next);
+      window.localStorage.setItem(CUSTOM_DESTINATIONS_STORAGE_KEY, JSON.stringify(next));
+      const saved = await saveSettings({ customDestinations: next });
+      setDestForm({
+        name: "",
+        country: "",
+        region: "",
+        category: "Culture",
+        days: 4,
+        rating: 4.8,
+        image: "",
+        blurb: "",
+      });
+      if (saved) {
+        notify(`${name} added to Destinations.`);
+      } else {
+        notify(`${name} saved locally; Supabase sync reported an error.`, "error");
+      }
+    } finally {
+      setSavingDestination(false);
+    }
+  };
+
+  const handleDeleteCustomDestination = async (destinationId: string) => {
+    const next = customDestinations.filter((item) => item.id !== destinationId);
+    setCustomDestinations(next);
+    window.localStorage.setItem(CUSTOM_DESTINATIONS_STORAGE_KEY, JSON.stringify(next));
+    const saved = await saveSettings({ customDestinations: next });
+    if (saved) {
+      notify("Custom destination removed.");
+    } else {
+      notify("Removed locally; Supabase sync reported an error.", "error");
+    }
+  };
+
+  const filteredDestinations = allCatalogDestinations.filter(
     (destination) =>
       (category === "All" || destination.category === category) &&
-      `${destination.name} ${destination.country}`
+      `${destination.name} ${destination.country} ${destination.region ?? ""}`
         .toLowerCase()
         .includes(search.trim().toLowerCase()),
   );
@@ -1028,6 +1248,12 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     booking.status === "Completed" || adminFollowUps[booking.id]?.status === "Completed";
   const activeBookings = allBookings.filter(
     (booking) => booking.status !== "Cancelled" && !isCompletedBooking(booking),
+  );
+  const cancelledBookings = allBookings.filter(
+    (booking) =>
+      booking.status === "Cancelled" ||
+      adminFollowUps[booking.id]?.status === "Cancelled" ||
+      booking.cancellationRequest?.status === "approved",
   );
   const completedBookings = allBookings
     .filter((booking) => booking.status !== "Cancelled" && isCompletedBooking(booking))
@@ -1171,7 +1397,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
             : [...(current.statusHistory ?? []), { status: "Completed", at: completedAt }],
       })).then((saved) => {
         if (saved) {
-          notify(`Booking ${bookingId} marked as Completed and moved to Customer Details.`);
+          notify(`Booking ${bookingId} marked as Completed and moved to Completed Tours.`);
         }
       });
     }
@@ -1211,7 +1437,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       }
       if (willAutoComplete) {
         saveFollowUpEntry(booking.id, { status: "Completed" });
-        notify(`Balance received. Booking ${booking.id} marked Completed and moved to Customer Details.`);
+        notify(`Balance received. Booking ${booking.id} marked Completed and moved to Completed Tours.`);
       } else {
         notify(`Payment status updated to ${paymentStatus.replaceAll("_", " ")}.`);
       }
@@ -1558,22 +1784,26 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
     activeTab === "explore"
       ? "Explore destinations"
       : activeTab === "packages"
-        ? "Packages & Destinations"
-        : activeTab === "bookings"
-          ? "Customer Bookings"
-          : activeTab === "customer-details"
-            ? "Customer Details"
-            : activeTab === "customers"
-              ? "Customers"
-              : activeTab === "wishlist"
-                ? "Wishlist Analytics"
-                : activeTab === "feedback"
-                  ? "Customer Feedback"
-                  : activeTab === "profile"
-                    ? "Admin Profile"
-                    : activeTab === "settings"
-                      ? "Settings"
-                      : "Dashboard";
+        ? "Tour Packages"
+        : activeTab === "destinations"
+          ? "Destinations"
+          : activeTab === "bookings"
+            ? "Customer Bookings"
+            : activeTab === "cancelled-bookings"
+              ? "Cancelled Bookings"
+              : activeTab === "customer-details"
+                ? "Completed Tours"
+                : activeTab === "customers"
+                  ? "Customers"
+                  : activeTab === "wishlist"
+                    ? "Wishlist Analytics"
+                    : activeTab === "feedback"
+                      ? "Customer Feedback"
+                      : activeTab === "profile"
+                        ? "Admin Profile"
+                        : activeTab === "settings"
+                          ? "Settings"
+                          : "Dashboard";
 
   return (
     <AdminLayout
@@ -1583,6 +1813,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
       theme={theme}
       pendingBookingCount={pendingFollowUps.length}
       completedBookingCount={completedBookings.length}
+      cancelledBookingCount={cancelledBookings.length}
       upcomingReminderCount={upcomingTripsAlerts.length}
       pageTitle={pageHeading}
     >
@@ -1611,6 +1842,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
               alerts={upcomingTripsAlerts}
               money={money}
               onViewBookings={() => setActiveTab("bookings")}
+              onSelectBooking={setSelectedBookingInfo}
             />
             <div className="grid gap-6 xl:grid-cols-[1.35fr_0.65fr]">
               <div className="relative isolate min-h-[310px] overflow-hidden rounded-[1.75rem] bg-[#142B3B] p-7 text-white shadow-[0_25px_60px_-35px_rgba(20,43,59,0.8)] sm:p-10">
@@ -1676,7 +1908,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                     <Sparkles className="h-3.5 w-3.5" /> The art of travelling well
                   </span>
                   <h1 className="mt-5 font-display text-3xl font-semibold leading-tight sm:text-5xl">
-                    Welcome back, Dharsini.
+                    Welcome back, {adminDisplayProfile.name}.
                   </h1>
                   <p className="mt-3 max-w-lg text-sm leading-6 text-white sm:text-base">
                     Manage incoming travel bookings, follow up with customers, and track
@@ -1910,27 +2142,27 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
               <div className="mt-2 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
                 <div>
                   <h1 className="font-display text-3xl font-semibold sm:text-4xl">
-                    Packages & Destinations
+                    Tour Packages
                   </h1>
                   <p className="mt-2 max-w-xl text-sm leading-6 text-white">
-                    Review available destinations and the curated packages associated with each.
+                    Configure stay tiers, nightly rates, and curated multi-day tour packages.
                   </p>
                 </div>
                 <p className="text-sm text-[#E4C98F]">
-                  {filteredDestinations.length} catalog destinations
+                  {filteredDestinations.length} tour packages
                 </p>
               </div>
             </div>
             <AdminStaysEditor onSaved={notify} />
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <label className="sr-only" htmlFor="package-search">
-                Search destinations and packages
+                Search tour packages
               </label>
               <input
                 id="package-search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search the destination catalog"
+                placeholder="Search tour packages"
                 className="w-full rounded-xl border border-border bg-white px-4 py-3 text-sm outline-none focus:border-[#C5A46D] sm:max-w-sm"
               />
               <div className="flex gap-2 overflow-x-auto pb-1">
@@ -2001,9 +2233,233 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
           </section>
         )}
 
+        {activeTab === "destinations" && (
+          <section className="space-y-6">
+            <div className="overflow-hidden rounded-[1.6rem] bg-[#142B3B] p-6 text-white sm:p-8">
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#E4C98F]">
+                Destination directory
+              </p>
+              <div className="mt-2 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+                <div>
+                  <h1 className="font-display text-3xl font-semibold sm:text-4xl">
+                    Destinations
+                  </h1>
+                  <p className="mt-2 max-w-xl text-sm leading-6 text-white">
+                    Browse curated destinations and add new places to your catalog.
+                  </p>
+                </div>
+                <p className="text-sm text-[#E4C98F]">
+                  {allCatalogDestinations.length} destinations ({customDestinations.length} custom)
+                </p>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleAddDestination}
+              className="space-y-4 rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-6"
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-border pb-4">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[#142B3B]">
+                    Add Destination
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-700">
+                    New destinations are saved to Supabase business settings and browser storage.
+                  </p>
+                </div>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Destination name *
+                  <input
+                    type="text"
+                    required
+                    value={destForm.name}
+                    onChange={(event) =>
+                      setDestForm((current) => ({ ...current, name: event.target.value }))
+                    }
+                    placeholder="e.g., Coorg"
+                    className="mt-1.5 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm font-normal text-[#142B3B]"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Country *
+                  <input
+                    type="text"
+                    required
+                    value={destForm.country}
+                    onChange={(event) =>
+                      setDestForm((current) => ({ ...current, country: event.target.value }))
+                    }
+                    placeholder="e.g., India"
+                    className="mt-1.5 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm font-normal text-[#142B3B]"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  State / Region
+                  <input
+                    type="text"
+                    value={destForm.region}
+                    onChange={(event) =>
+                      setDestForm((current) => ({ ...current, region: event.target.value }))
+                    }
+                    placeholder="e.g., Karnataka"
+                    className="mt-1.5 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm font-normal text-[#142B3B]"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Category
+                  <select
+                    value={destForm.category}
+                    onChange={(event) =>
+                      setDestForm((current) => ({ ...current, category: event.target.value }))
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm font-normal text-[#142B3B]"
+                  >
+                    {CATEGORY_FILTERS.filter((item) => item !== "All").map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Trip days
+                  <input
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={destForm.days}
+                    onChange={(event) =>
+                      setDestForm((current) => ({ ...current, days: Number(event.target.value) }))
+                    }
+                    className="mt-1.5 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm font-normal text-[#142B3B]"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  Image URL (optional)
+                  <input
+                    type="url"
+                    value={destForm.image}
+                    onChange={(event) =>
+                      setDestForm((current) => ({ ...current, image: event.target.value }))
+                    }
+                    placeholder="https://..."
+                    className="mt-1.5 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm font-normal text-[#142B3B]"
+                  />
+                </label>
+              </div>
+              <label className="block text-xs font-semibold text-slate-700">
+                Short description *
+                <textarea
+                  rows={2}
+                  required
+                  value={destForm.blurb}
+                  onChange={(event) =>
+                    setDestForm((current) => ({ ...current, blurb: event.target.value }))
+                  }
+                  placeholder="Highlights, scenery, and key experiences..."
+                  className="mt-1.5 w-full rounded-xl border border-border bg-white px-3.5 py-2.5 text-sm font-normal text-[#142B3B]"
+                />
+              </label>
+              {destFormError && (
+                <p role="alert" className="text-xs font-semibold text-rose-900">
+                  {destFormError}
+                </p>
+              )}
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingDestination}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#C5A46D] px-5 py-2.5 text-sm font-bold text-[#142B3B] transition hover:bg-[#D5B980] disabled:opacity-60"
+                >
+                  <Plus className="h-4 w-4" />
+                  {savingDestination ? "Saving..." : "Add Destination"}
+                </button>
+              </div>
+            </form>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <label className="sr-only" htmlFor="destination-catalog-search">
+                Search destinations
+              </label>
+              <input
+                id="destination-catalog-search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search destinations by name, country, or region"
+                className="w-full rounded-xl border border-border bg-white px-4 py-3 text-sm outline-none focus:border-[#C5A46D] sm:max-w-sm"
+              />
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {CATEGORY_FILTERS.map((filter) => (
+                  <button
+                    key={filter}
+                    type="button"
+                    onClick={() => setCategory(filter)}
+                    className={`whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold ${
+                      category === filter
+                        ? "bg-[#C5A46D] text-[#142B3B]"
+                        : "border border-border bg-white text-slate-600"
+                    }`}
+                  >
+                    {filter}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+              {filteredDestinations.map((destination) => (
+                <article
+                  key={destination.id}
+                  className="overflow-hidden rounded-2xl border border-border bg-white shadow-sm"
+                >
+                  <div className="relative h-48 bg-[#E8E2D6]">
+                    <DestinationPhoto
+                      destination={destination}
+                      loading="eager"
+                      className="h-full w-full object-cover"
+                    />
+                    <span className="absolute left-3 top-3 rounded-full bg-[#142B3B]/85 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#E6D1A8]">
+                      {destination.category}
+                    </span>
+                    {destination.isCustom && (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${destination.name}`}
+                        onClick={() => void handleDeleteCustomDestination(destination.id)}
+                        className="absolute right-3 top-3 rounded-full bg-white/95 p-2 text-rose-700 shadow hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="p-5">
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-700">
+                      <span className="font-semibold uppercase tracking-wide">
+                        {destination.region ? `${destination.region}, ` : ""}
+                        {destination.country}
+                      </span>
+                      <span>{destination.days} days</span>
+                    </div>
+                    <h2 className="mt-1.5 font-display text-xl font-semibold text-[#142B3B]">
+                      {destination.name}
+                    </h2>
+                    <p className="mt-1.5 text-sm text-slate-700">{destination.desc}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
         {activeTab === "bookings" && (
           <section className="space-y-6">
-            <UpcomingTripsAlertBanner alerts={upcomingTripsAlerts} money={money} />
+            <UpcomingTripsAlertBanner
+              alerts={upcomingTripsAlerts}
+              money={money}
+              onSelectBooking={setSelectedBookingInfo}
+            />
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
                 Public website reservations
@@ -2055,7 +2511,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                 </p>
                 <p className="mt-1 text-sm text-slate-700">
                   {completedBookings.length > 0
-                    ? "Completed tours have moved to the Customer Details archive."
+                    ? "Completed tours have moved to the Completed Tours archive."
                     : "Customer booking requests from the public website will appear here."}
                 </p>
                 {completedBookings.length > 0 && (
@@ -2064,7 +2520,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                     onClick={() => setActiveTab("customer-details")}
                     className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#142B3B] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#24465A]"
                   >
-                    View Customer Details <ArrowRight className="h-3.5 w-3.5" />
+                    View Completed Tours <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
@@ -2763,15 +3219,105 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
           </section>
         )}
 
+        {activeTab === "cancelled-bookings" && (
+          <section className="space-y-6">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
+                Cancelled reservations
+              </p>
+              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
+                Cancelled Bookings
+              </h1>
+              <p className="mt-2 text-sm text-slate-700">
+                Bookings marked as cancelled or approved for cancellation.
+              </p>
+            </div>
+            {cancelledBookings.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border bg-white p-10 text-center">
+                <XCircle className="mx-auto h-8 w-8 text-[#C5A46D]" />
+                <p className="mt-3 font-semibold text-[#142B3B]">No cancelled bookings</p>
+                <p className="mt-1 text-sm text-slate-700">
+                  Any cancelled booking records will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {cancelledBookings.map((booking) => (
+                  <article
+                    key={booking.id}
+                    className="rounded-2xl border border-border bg-white p-5 shadow-sm sm:p-6"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-semibold text-slate-700">
+                            {booking.id}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-rose-900">
+                            <XCircle className="h-3 w-3" /> Cancelled
+                          </span>
+                        </div>
+                        <h2 className="mt-2 font-display text-xl font-semibold text-[#142B3B]">
+                          {booking.fullName || booking.customerName || "Customer"}
+                        </h2>
+                        <p className="mt-0.5 text-sm text-slate-700">
+                          {booking.destination} · {booking.packageTitle}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedBookingInfo(booking)}
+                        className="rounded-xl border border-border px-3.5 py-2 text-xs font-semibold text-[#142B3B] hover:border-[#C5A46D]"
+                      >
+                        View Booking Info
+                      </button>
+                    </div>
+                    <div className="mt-4 grid gap-4 text-sm sm:grid-cols-3">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                          Travel date
+                        </p>
+                        <p className="mt-1 font-medium text-[#142B3B]">
+                          {formatDdMmYyyy(booking.date)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                          Contact
+                        </p>
+                        <p className="mt-1 font-medium text-[#142B3B]">
+                          {booking.email || "No email"}
+                          {booking.phone ? ` · ${formatForDisplay(booking.phone)}` : ""}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-700">
+                          Total / refund
+                        </p>
+                        <p className="mt-1 font-semibold text-[#142B3B]">
+                          {booking.totalCost || booking.price}
+                          {booking.cancellationRequest
+                            ? ` · Refund ${money(booking.cancellationRequest.refundAmount)}`
+                            : ""}
+                        </p>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
         {activeTab === "customer-details" && (
           <section className="space-y-6">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
-                  Completed tours &amp; customer archive
+                  Completed tours archive
                 </p>
                 <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
-                  Customer Details
+                  Completed Tours
                 </h1>
                 <p className="mt-2 text-sm text-slate-700">
                   Permanent record of completed tours, full customer profiles, travel dates, and settled payments.
@@ -3175,16 +3721,16 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                 <section className="rounded-2xl bg-[#142B3B] p-6 text-white shadow-lg">
                   <div className="flex items-center gap-4">
                     <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#C5A46D] text-2xl font-bold text-[#142B3B]">
-                      {(userProfile.name || "").trim().charAt(0).toUpperCase() || "W"}
+                      {(adminDisplayProfile.name || "").trim().charAt(0).toUpperCase() || "W"}
                     </div>
                     <div className="min-w-0">
                       <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#E4C98F]">
                         Administrator
                       </p>
                       <h2 className="mt-1 truncate font-display text-xl font-semibold">
-                        {userProfile.name}
+                        {adminDisplayProfile.name}
                       </h2>
-                      <p className="mt-1 truncate text-sm text-white">{userProfile.email}</p>
+                      <p className="mt-1 truncate text-sm text-white">{adminDisplayProfile.email}</p>
                     </div>
                   </div>
                   <div className="mt-6 flex items-center gap-2 border-t border-white/10 pt-4 text-xs text-white">
@@ -3197,11 +3743,11 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                   <div className="mt-4 space-y-4 text-sm">
                     <p className="flex items-start gap-3 text-slate-600">
                       <Mail className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
-                      {userProfile.email}
+                      {adminDisplayProfile.email}
                     </p>
                     <p className="flex items-start gap-3 text-slate-600">
                       <Phone className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" />
-                      {formatForDisplay(userProfile.phone.trim() || ADMIN_FALLBACK_PHONE)}
+                      {formatForDisplay(adminDisplayProfile.phone.trim() || ADMIN_FALLBACK_PHONE)}
                     </p>
                   </div>
                 </section>
@@ -3257,7 +3803,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                         id={id}
                         type={type}
                         autoComplete={autoComplete}
-                        value={isProfileEditing ? profileDraft[field] : userProfile[field]}
+                        value={isProfileEditing ? profileDraft[field] : adminDisplayProfile[field]}
                         onChange={(event) => updateProfileDraft(field, event.target.value)}
                         disabled={!isProfileEditing}
                         aria-invalid={!!profileErrors[field]}
@@ -3487,6 +4033,143 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
           </section>
         )}
       </div>
+
+      {selectedBookingInfo && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Booking Info"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#142B3B]/65 p-4 backdrop-blur-sm"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start justify-between gap-4 border-b border-border pb-4">
+              <div>
+                <p className="font-mono text-xs font-semibold text-slate-700">
+                  {selectedBookingInfo.id}
+                </p>
+                <h2 className="mt-1 font-display text-2xl font-semibold text-[#142B3B]">
+                  Booking Info · {selectedBookingInfo.destination}
+                </h2>
+                <p className="mt-1 text-sm text-slate-700">{selectedBookingInfo.packageTitle}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close booking info"
+                onClick={() => setSelectedBookingInfo(null)}
+                className="rounded-xl border border-border p-2 text-slate-700 hover:bg-[#F5F2EA]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                  Customer name
+                </dt>
+                <dd className="mt-1 font-semibold text-[#142B3B]">
+                  {selectedBookingInfo.fullName || selectedBookingInfo.customerName || "Not provided"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                  Status
+                </dt>
+                <dd className="mt-1 font-semibold text-[#142B3B]">
+                  {getAdminStatus(selectedBookingInfo.id)} ·{" "}
+                  {getPaymentStatus(selectedBookingInfo).replaceAll("_", " ")}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                  Email
+                </dt>
+                <dd className="mt-1 break-all font-medium text-[#142B3B]">
+                  {selectedBookingInfo.email || "Not provided"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                  Phone
+                </dt>
+                <dd className="mt-1 font-medium text-[#142B3B]">
+                  {selectedBookingInfo.phone
+                    ? formatForDisplay(selectedBookingInfo.phone)
+                    : "Not provided"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                  Travel date
+                </dt>
+                <dd className="mt-1 font-medium text-[#142B3B]">
+                  {formatDdMmYyyy(selectedBookingInfo.date)} · {selectedBookingInfo.guests}{" "}
+                  {selectedBookingInfo.guests === 1 ? "guest" : "guests"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                  Total / Advance / Balance
+                </dt>
+                <dd className="mt-1 font-semibold text-[#142B3B]">
+                  {selectedBookingInfo.totalCost || selectedBookingInfo.price} · Adv{" "}
+                  {money(selectedBookingInfo.advanceAmount ?? 0)} · Bal{" "}
+                  {money(selectedBookingInfo.balanceAmount ?? 0)}
+                </dd>
+              </div>
+              {selectedBookingInfo.stayName && (
+                <div>
+                  <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                    Stay
+                  </dt>
+                  <dd className="mt-1 font-medium text-[#142B3B]">
+                    {selectedBookingInfo.stayName}
+                    {selectedBookingInfo.stayTier ? ` (${selectedBookingInfo.stayTier})` : ""}
+                  </dd>
+                </div>
+              )}
+              {selectedBookingInfo.transportMode && (
+                <div>
+                  <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                    Transport
+                  </dt>
+                  <dd className="mt-1 font-medium capitalize text-[#142B3B]">
+                    {selectedBookingInfo.transportMode}
+                  </dd>
+                </div>
+              )}
+              {adminFollowUps[selectedBookingInfo.id]?.note && (
+                <div className="sm:col-span-2">
+                  <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                    Follow-up note
+                  </dt>
+                  <dd className="mt-1 text-slate-700">
+                    {adminFollowUps[selectedBookingInfo.id]?.note}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            <div className="mt-6 flex flex-wrap justify-end gap-3 border-t border-border pt-4">
+              <button
+                type="button"
+                onClick={() => setSelectedBookingInfo(null)}
+                className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-[#F5F2EA]"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedBookingInfo(null);
+                  setActiveTab("bookings");
+                }}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#142B3B] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#24465A]"
+              >
+                Manage in Customer Bookings <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {bookingModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#142B3B]/65 p-4 backdrop-blur-sm">

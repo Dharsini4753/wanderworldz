@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, ArrowUp, Compass, MapPin, MessageCircle, Phone } from "lucide-react";
+import { ArrowRight, ArrowUp, Compass, Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { LocationPinLink } from "@/components/LocationPin";
 import { COMPANY_LOCATION } from "@/data/company-location";
 import { countries } from "@/data/places";
 import { CONTACT_INFO } from "@/lib/contact";
+import { useAdminSettings } from "@/lib/use-admin-settings";
 
 const QUICK_LINKS = [
   ["/", "Home"],
@@ -18,6 +19,19 @@ const QUICK_LINKS = [
 ] as const;
 
 export function SiteFooter() {
+  const { settings } = useAdminSettings();
+  const companyPhone =
+    settings.companyPhone?.trim() ||
+    settings.contactPhone?.trim() ||
+    CONTACT_INFO.phoneDisplay;
+  const companyTelHref = companyPhone
+    ? `tel:${companyPhone.replace(/[^\d+]/g, "")}`
+    : CONTACT_INFO.telHref;
+  const companyEmail =
+    settings.companyEmail?.trim() ||
+    settings.contactEmail?.trim() ||
+    "concierge@wanderworldz.com";
+
   return (
     <footer className="border-t border-hero-foreground/10 bg-hero text-hero-foreground">
       <div className="mx-auto max-w-7xl px-6 py-14">
@@ -71,11 +85,20 @@ export function SiteFooter() {
             <ul className="mt-4 space-y-3 text-sm">
               <li>
                 <a
-                  href={CONTACT_INFO.telHref}
+                  href={companyTelHref}
                   className="inline-flex items-center gap-2.5 text-hero-foreground transition hover:text-accent"
                 >
                   <Phone className="h-4 w-4 shrink-0 text-accent" />
-                  <span>{CONTACT_INFO.phoneDisplay}</span>
+                  <span>{companyPhone}</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  href={`mailto:${companyEmail}`}
+                  className="inline-flex items-center gap-2.5 text-hero-foreground transition hover:text-accent"
+                >
+                  <Mail className="h-4 w-4 shrink-0 text-accent" />
+                  <span>{companyEmail}</span>
                 </a>
               </li>
               <li>

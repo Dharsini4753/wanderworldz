@@ -10,7 +10,7 @@ function persistOverridesToSupabase(overrides: Record<string, StayOption[]>): vo
   if (!supabase) return;
   void supabase
     .from("business_settings")
-    .upsert({ id: "default", custom_stays: overrides }, { onConflict: "id" })
+    .upsert({ id: true, custom_stays: overrides }, { onConflict: "id" })
     .then(({ error }) => {
       if (error) {
         console.error("Failed to sync stay overrides to Supabase", error);
@@ -29,7 +29,7 @@ export async function syncStayOverridesFromSupabase(): Promise<Record<string, St
   const { data, error } = await supabase
     .from("business_settings")
     .select("custom_stays")
-    .eq("id", "default")
+    .eq("id", true)
     .maybeSingle();
   if (error) {
     console.error("Failed to load stay overrides from Supabase", error);

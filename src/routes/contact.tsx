@@ -48,12 +48,12 @@ function ContactPage() {
   const nameInputRef = useRef<HTMLInputElement>(null);
 
   const companyPhone =
-    settings.contactPhone?.trim() ||
     settings.companyPhone?.trim() ||
+    settings.contactPhone?.trim() ||
     CONTACT_INFO.phoneDisplay;
   const companyEmail =
-    settings.contactEmail?.trim() ||
     settings.companyEmail?.trim() ||
+    settings.contactEmail?.trim() ||
     ((CONTACT_INFO as { email?: string }).email ?? "concierge@wanderworldz.com");
   const companyTelHref = companyPhone
     ? `tel:${companyPhone.replace(/[^\d+]/g, "")}`
