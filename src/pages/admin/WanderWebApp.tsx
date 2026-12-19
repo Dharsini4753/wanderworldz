@@ -557,6 +557,16 @@ function formatBookedAt(value?: string) {
   return Number.isNaN(date.getTime()) ? "Not recorded" : date.toLocaleString();
 }
 
+function getSafeDaysToGo(travelDate: string): number | null {
+  const trimmed = travelDate.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  try {
+    return getDaysBeforeTravel(trimmed);
+  } catch {
+    return null;
+  }
+}
+
 type DestinationCardProps = {
   destination: LuxuryDestination;
   saved: boolean;
@@ -762,6 +772,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   const [toastKind, setToastKind] = useState<"success" | "error">("success");
   const { settings, saveSettings, saveError } = useAdminSettings();
   const [selectedBookingInfo, setSelectedBookingInfo] = useState<AdminBooking | null>(null);
+  const [selectedBookingId, setSelectedBookingId] = useState<string | null>(null);
   const [customDestinations, setCustomDestinations] = useState<CustomDestinationSetting[]>(
     readStoredCustomDestinations,
   );
@@ -1319,6 +1330,8 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
         delete next[booking.id];
         return next;
       });
+      setSelectedBookingId((current) => (current === booking.id ? null : current));
+      setSelectedBookingInfo((current) => (current?.id === booking.id ? null : current));
       window.dispatchEvent(new Event(ADMIN_FOLLOW_UPS_CHANGED_EVENT));
       notify(removedFromSupabase
         ? `Booking ${booking.id} permanently deleted.`
@@ -1542,6 +1555,32 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
   const visibleBookings = activeBookings.filter(
     (booking) => paymentFilter === "all" || getPaymentStatus(booking) === paymentFilter,
   );
+  const upcomingBookingsSorted = visibleBookings
+    .map((booking) => ({
+      booking,
+      daysToGo: getSafeDaysToGo(booking.date),
+    }))
+    .sort((first, second) => {
+      const firstIsUpcoming = first.daysToGo !== null && first.daysToGo >= 0;
+      const secondIsUpcoming = second.daysToGo !== null && second.daysToGo >= 0;
+      if (firstIsUpcoming && secondIsUpcoming) {
+        return first.daysToGo! - second.daysToGo!;
+      }
+      if (firstIsUpcoming) return -1;
+      if (secondIsUpcoming) return 1;
+      if (first.daysToGo !== null && second.daysToGo !== null) {
+        return second.daysToGo - first.daysToGo;
+      }
+      return first.daysToGo !== null ? -1 : second.daysToGo !== null ? 1 : 0;
+    });
+  const selectedCustomerBooking = selectedBookingId
+    ? activeBookings.find((booking) => booking.id === selectedBookingId) ?? null
+    : null;
+  useEffect(() => {
+    if (activeTab !== "bookings") {
+      setSelectedBookingId(null);
+    }
+  }, [activeTab]);
   const completedSearchQuery = customerDetailsSearch.trim().toLowerCase();
   const filteredCompletedBookings = completedBookings.filter((booking) => {
     if (!completedSearchQuery) return true;
@@ -2455,143 +2494,77 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
 
         {activeTab === "bookings" && (
           <section className="space-y-6">
-            <UpcomingTripsAlertBanner
-              alerts={upcomingTripsAlerts}
-              money={money}
-              onSelectBooking={setSelectedBookingInfo}
-            />
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
-                Public website reservations
-              </p>
-              <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
-                Customer Bookings
-              </h1>
-              <p className="mt-2 text-sm text-slate-700">
-                Review booking details, contact travelers, and track follow-up status.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-end gap-3">
-            <label className="block w-full max-w-sm">
-              <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
-                Payment status
-              </span>
-              <select
-                aria-label="Payment status filter"
-                value={paymentFilter}
-                onChange={(event) => setPaymentFilter(event.target.value as "all" | PaymentStatus)}
-                className="mt-1.5 w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm text-[#142B3B]"
-              >
-                <option value="all">All</option>
-                <option value="advance_pending">Advance pending</option>
-                <option value="advance_submitted">Submitted</option>
-                <option value="advance_received">Advance received</option>
-                <option value="fully_paid">Fully paid</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={exportBookingsCsv}
-              disabled={allBookings.length === 0}
-              className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-[#142B3B] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Export CSV
-            </button>
-            </div>
-            {remoteBookingError && (
-              <p role="alert" className="rounded-xl border border-destructive bg-destructive/10 p-3 text-sm font-medium text-destructive">
-                Supabase bookings could not be loaded: {remoteBookingError}
-              </p>
-            )}
-            {activeBookings.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-border bg-white p-10 text-center">
-                <CalendarDays className="mx-auto h-8 w-8 text-[#C5A46D]" />
-                <p className="mt-3 font-semibold text-[#142B3B]">
-                  {completedBookings.length > 0 ? "All active bookings are completed" : "No bookings yet"}
-                </p>
-                <p className="mt-1 text-sm text-slate-700">
-                  {completedBookings.length > 0
-                    ? "Completed tours have moved to the Completed Tours archive."
-                    : "Customer booking requests from the public website will appear here."}
-                </p>
-                {completedBookings.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("customer-details")}
-                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#142B3B] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#24465A]"
-                  >
-                    View Completed Tours <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {visibleBookings.length === 0 ? (
-                  <p className="rounded-2xl bg-white p-5 text-sm text-slate-700">
-                    No bookings match this payment status.
-                  </p>
-                ) : (
-                  visibleBookings.map((booking) => {
-                    const paymentStatus = getPaymentStatus(booking);
-                    const adminStatus = getAdminStatus(booking.id);
-                    const canConfirm = canSetConfirmed(
-                      adminStatus,
-                      paymentStatus,
-                      booking.quote?.status,
+            {selectedCustomerBooking ? (
+              (() => {
+                const booking = selectedCustomerBooking;
+                const paymentStatus = getPaymentStatus(booking);
+                const adminStatus = getAdminStatus(booking.id);
+                const canConfirm = canSetConfirmed(
+                  adminStatus,
+                  paymentStatus,
+                  booking.quote?.status,
+                );
+                const mealPreference = mealPreferenceFor(booking);
+                const mealValidation = validateMealPreference(mealPreference, booking.guests);
+                let mealPreview: ReturnType<typeof getMealPreferenceEstimate> | null = null;
+                let mealPreviewError = "";
+                if (!mealValidation.length) {
+                  try {
+                    mealPreview = getMealPreferenceEstimate(
+                      booking as CustomerBookingRecord,
+                      mealPreference,
                     );
-                    const mealPreference = mealPreferenceFor(booking);
-                    const mealValidation = validateMealPreference(mealPreference, booking.guests);
-                    let mealPreview: ReturnType<typeof getMealPreferenceEstimate> | null = null;
-                    let mealPreviewError = "";
-                    if (!mealValidation.length) {
-                      try {
-                        mealPreview = getMealPreferenceEstimate(
-                          booking as CustomerBookingRecord,
-                          mealPreference,
-                        );
-                      } catch (caught) {
-                        mealPreviewError =
-                          caught instanceof Error ? caught.message : "Could not estimate meal changes.";
-                      }
-                    }
-                    const currentQuote = booking.quote;
-                    const quoteWhatsAppMessage =
-                      currentQuote && currentQuote.status !== "none"
-                        ? buildWhatsAppQuoteMessage(
-                            booking as CustomerBookingRecord,
-                            currentQuote,
-                            settings.upiId,
-                            money,
-                          )
-                        : "";
-                    const quoteWhatsAppHref = quoteWhatsAppMessage
-                      ? buildWhatsAppLink(booking.phone, quoteWhatsAppMessage)
-                      : null;
-                    const daysBeforeTravel = /^\d{4}-\d{2}-\d{2}$/.test(booking.date)
-                      ? getDaysBeforeTravel(booking.date)
-                      : -1;
-                    const contactMessage = `Hello ${booking.customerName || "there"}, thank you for booking ${booking.destination} for ${formatBookingDate(booking.date)}. We are reviewing your trip details and will be in touch.`;
-                    const paymentMessage = `Hello ${booking.customerName || "there"}, please pay the advance of ${money(booking.advanceAmount ?? 0)} for ${booking.destination} to ${settings.upiId || "our UPI ID"}. Your booking will be confirmed after payment verification.`;
-                    const confirmationMessage = `Your booking for ${booking.destination} is confirmed for ${formatBookingDate(booking.date)} for ${booking.guests} traveller(s). Total: ${money(booking.totalAmount ?? 0)}. Balance due after the trip: ${money(booking.balanceAmount ?? 0)}.`;
-                    const reminderMessage = `Reminder: your trip to ${booking.destination} starts in ${daysBeforeTravel} days on ${formatBookingDate(booking.date)}. Payment status: ${paymentStatus.replaceAll("_", " ")}.`;
-                    const contactHref = buildWhatsAppLink(booking.phone, contactMessage);
-                    const paymentHref = buildWhatsAppLink(booking.phone, paymentMessage);
-                    const confirmationHref = buildWhatsAppLink(booking.phone, confirmationMessage);
-                    const reminderHref =
-                      daysBeforeTravel >= 0 && booking.status !== "Cancelled"
-                        ? buildWhatsAppLink(booking.phone, reminderMessage)
-                        : null;
-                    const cancellation = booking.cancellationRequest;
-                    const upcomingDaysRemaining = getUpcomingDaysRemaining(booking.date);
-                    return (
-                      <article
-                        key={booking.id}
-                        className={`rounded-2xl bg-white p-5 sm:p-6 ${
-                          upcomingDaysRemaining !== null
-                            ? "border-2 border-[#C5A46D] shadow-md ring-2 ring-[#C5A46D]/20"
-                            : "border border-border shadow-sm"
-                        }`}
-                      >
+                  } catch (caught) {
+                    mealPreviewError =
+                      caught instanceof Error ? caught.message : "Could not estimate meal changes.";
+                  }
+                }
+                const currentQuote = booking.quote;
+                const quoteWhatsAppMessage =
+                  currentQuote && currentQuote.status !== "none"
+                    ? buildWhatsAppQuoteMessage(
+                        booking as CustomerBookingRecord,
+                        currentQuote,
+                        settings.upiId,
+                        money,
+                      )
+                    : "";
+                const quoteWhatsAppHref = quoteWhatsAppMessage
+                  ? buildWhatsAppLink(booking.phone, quoteWhatsAppMessage)
+                  : null;
+                const daysBeforeTravel = /^\d{4}-\d{2}-\d{2}$/.test(booking.date)
+                  ? getDaysBeforeTravel(booking.date)
+                  : -1;
+                const contactMessage = `Hello ${booking.customerName || "there"}, thank you for booking ${booking.destination} for ${formatBookingDate(booking.date)}. We are reviewing your trip details and will be in touch.`;
+                const paymentMessage = `Hello ${booking.customerName || "there"}, please pay the advance of ${money(booking.advanceAmount ?? 0)} for ${booking.destination} to ${settings.upiId || "our UPI ID"}. Your booking will be confirmed after payment verification.`;
+                const confirmationMessage = `Your booking for ${booking.destination} is confirmed for ${formatBookingDate(booking.date)} for ${booking.guests} traveller(s). Total: ${money(booking.totalAmount ?? 0)}. Balance due after the trip: ${money(booking.balanceAmount ?? 0)}.`;
+                const reminderMessage = `Reminder: your trip to ${booking.destination} starts in ${daysBeforeTravel} days on ${formatBookingDate(booking.date)}. Payment status: ${paymentStatus.replaceAll("_", " ")}.`;
+                const contactHref = buildWhatsAppLink(booking.phone, contactMessage);
+                const paymentHref = buildWhatsAppLink(booking.phone, paymentMessage);
+                const confirmationHref = buildWhatsAppLink(booking.phone, confirmationMessage);
+                const reminderHref =
+                  daysBeforeTravel >= 0 && booking.status !== "Cancelled"
+                    ? buildWhatsAppLink(booking.phone, reminderMessage)
+                    : null;
+                const cancellation = booking.cancellationRequest;
+                const upcomingDaysRemaining = getUpcomingDaysRemaining(booking.date);
+                return (
+                  <div className="space-y-4">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBookingId(null)}
+                      className="inline-flex items-center gap-2 rounded-xl border border-border bg-white px-4 py-2.5 text-sm font-semibold text-[#142B3B] shadow-sm transition hover:border-[#C5A46D] hover:bg-[#FAF7F0]"
+                    >
+                      ← Back to Upcoming Trips
+                    </button>
+                    <article
+                      key={booking.id}
+                      className={`rounded-2xl bg-white p-5 sm:p-6 ${
+                        upcomingDaysRemaining !== null
+                          ? "border-2 border-[#C5A46D] shadow-md ring-2 ring-[#C5A46D]/20"
+                          : "border border-border shadow-sm"
+                      }`}
+                    >
                         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                           <div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -3211,10 +3184,160 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
                           </label>
                         </div>
                       </article>
-                    );
-                  })
+                  </div>
+                );
+              })()
+            ) : (
+              <>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-700">
+                    Public website reservations
+                  </p>
+                  <h1 className="mt-1 font-display text-3xl font-semibold text-[#142B3B]">
+                    Customer Bookings
+                  </h1>
+                  <p className="mt-2 text-sm text-slate-700">
+                    Select any upcoming trip below to manage follow-ups, quotes, and payments.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="block w-full max-w-sm">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                      Payment status
+                    </span>
+                    <select
+                      aria-label="Payment status filter"
+                      value={paymentFilter}
+                      onChange={(event) =>
+                        setPaymentFilter(event.target.value as "all" | PaymentStatus)
+                      }
+                      className="mt-1.5 w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm text-[#142B3B]"
+                    >
+                      <option value="all">All</option>
+                      <option value="advance_pending">Advance pending</option>
+                      <option value="advance_submitted">Submitted</option>
+                      <option value="advance_received">Advance received</option>
+                      <option value="fully_paid">Fully paid</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={exportBookingsCsv}
+                    disabled={allBookings.length === 0}
+                    className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-[#142B3B] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Export CSV
+                  </button>
+                </div>
+                {remoteBookingError && (
+                  <p
+                    role="alert"
+                    className="rounded-xl border border-destructive bg-destructive/10 p-3 text-sm font-medium text-destructive"
+                  >
+                    Supabase bookings could not be loaded: {remoteBookingError}
+                  </p>
                 )}
-              </div>
+                {activeBookings.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-border bg-white p-10 text-center">
+                    <CalendarDays className="mx-auto h-8 w-8 text-[#C5A46D]" />
+                    <p className="mt-3 font-semibold text-[#142B3B]">
+                      {completedBookings.length > 0
+                        ? "All active bookings are completed"
+                        : "No bookings yet"}
+                    </p>
+                    <p className="mt-1 text-sm text-slate-700">
+                      {completedBookings.length > 0
+                        ? "Completed tours have moved to the Completed Tours archive."
+                        : "Customer booking requests from the public website will appear here."}
+                    </p>
+                    {completedBookings.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("customer-details")}
+                        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#142B3B] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#24465A]"
+                      >
+                        View Completed Tours <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ) : upcomingBookingsSorted.length === 0 ? (
+                  <p className="rounded-2xl bg-white p-5 text-sm text-slate-700">
+                    No bookings match this payment status.
+                  </p>
+                ) : (
+                  <section
+                    aria-label="Upcoming Trips"
+                    className="rounded-2xl border-2 border-[#C5A46D] bg-[#142B3B] p-4 text-white shadow-lg sm:p-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-3">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#C5A46D] text-[#142B3B]">
+                          <CalendarClock className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <h2 className="font-display text-lg font-semibold text-white">
+                            Upcoming Trips
+                          </h2>
+                          <p className="text-[11px] text-[#E4C98F]">
+                            {upcomingBookingsSorted.length} booking
+                            {upcomingBookingsSorted.length === 1 ? "" : "s"} sorted by days to go
+                            (ascending) — click any trip to view full details
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                      {upcomingBookingsSorted.map(({ booking, daysToGo }) => {
+                        const fullyPaid = isBookingFullyPaid(booking);
+                        const customerName = booking.fullName || booking.customerName || "Customer";
+                        const adminStatus = getAdminStatus(booking.id);
+                        const balanceSummary = fullyPaid
+                          ? "Balance Paid"
+                          : `Balance Pending${booking.balanceAmount ? ` · ${money(booking.balanceAmount)}` : ""}`;
+                        const daysLabel =
+                          daysToGo === null
+                            ? "Date TBD"
+                            : daysToGo === 0
+                              ? "0 days to go · Starts Today"
+                              : daysToGo === 1
+                                ? "1 day to go · Starts Tomorrow"
+                                : daysToGo > 1
+                                  ? `${daysToGo} days to go`
+                                  : `Started ${Math.abs(daysToGo)} day${Math.abs(daysToGo) === 1 ? "" : "s"} ago`;
+                        return (
+                          <button
+                            key={booking.id}
+                            type="button"
+                            onClick={() => setSelectedBookingId(booking.id)}
+                            className="flex flex-col gap-1.5 rounded-xl border border-white/15 bg-white/10 p-3.5 text-left transition hover:border-[#C5A46D] hover:bg-white/15"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <span className="inline-flex w-fit items-center rounded-full bg-amber-300 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#142B3B]">
+                                {daysLabel}
+                              </span>
+                              <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-white">
+                                {adminStatus}
+                              </span>
+                            </div>
+                            <span className="truncate text-sm font-semibold text-white">
+                              {customerName}
+                            </span>
+                            <span className="truncate text-xs text-white/85">
+                              {booking.destination} · {formatDdMmYyyy(booking.date)}
+                            </span>
+                            <div className="mt-1 flex items-center justify-between gap-2 border-t border-white/10 pt-1.5 text-[11px] text-[#E4C98F]">
+                              <span className="truncate">{balanceSummary}</span>
+                              <span className="inline-flex shrink-0 items-center gap-1 font-semibold">
+                                Details <ArrowRight className="h-3 w-3" />
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+              </>
             )}
           </section>
         )}
@@ -4159,6 +4282,7 @@ export const WanderWebApp: React.FC<WanderWebAppProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  setSelectedBookingId(selectedBookingInfo.id);
                   setSelectedBookingInfo(null);
                   setActiveTab("bookings");
                 }}

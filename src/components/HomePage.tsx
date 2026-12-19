@@ -20,6 +20,7 @@ import { categories, destinations, featuredDestinations, trending, gems, destina
 import { countries } from "@/data/places";
 import { BestTimeBadges } from "@/components/BestTime";
 import { CurrencySelect } from "@/components/CurrencySelect";
+import { DestinationPhoto } from "@/components/DestinationPhoto";
 import { MoreMenu } from "@/components/MoreMenu";
 import { SiteFooter } from "@/components/SiteFooter";
 import { useTravelState } from "@/lib/travel-state";
@@ -863,20 +864,11 @@ function VibeDestinationCard({
           tabIndex={tabIndex}
           className="block h-full w-full"
         >
-          {d.image ? (
-            <img
-              src={d.image}
-              alt={duplicate ? "" : `${d.name}, ${d.country}`}
-              onError={(event) => event.currentTarget.remove()}
-              loading="lazy"
-              className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
-            />
-          ) : (
-            <div
-              className="h-full w-full bg-gradient-to-br from-slate-200 to-slate-100"
-              aria-label={duplicate ? undefined : `No photo for ${d.name}`}
-            />
-          )}
+          <DestinationPhoto
+            destination={d}
+            loading="eager"
+            className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
+          />
           <div className="absolute inset-0 bg-gradient-card" />
         </Link>
         <button
