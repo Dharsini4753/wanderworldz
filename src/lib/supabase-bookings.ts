@@ -36,6 +36,7 @@ export function mapSupabaseBooking(row: BookingRow): CustomerBookingRecord {
   const amount = numberValue(row["total_amount"]);
   const code = String(row["booking_code"] ?? row["id"] ?? "");
   const totalLabel = String(estimate["totalCost"] ?? `$${amount.toFixed(2)}`);
+  const cancellationReason = String(row["cancellation_reason"] ?? "").trim();
 
   return {
     id: code,
@@ -60,6 +61,7 @@ export function mapSupabaseBooking(row: BookingRow): CustomerBookingRecord {
     advanceReceivedAt: String(estimate["advanceReceivedAt"] ?? ""),
     balanceReceivedAt: String(estimate["balanceReceivedAt"] ?? ""),
     policyAcceptedAt: String(row["policy_accepted_at"] ?? ""),
+    ...(cancellationReason ? { cancellationReason } : {}),
     ...(latestCancellation
       ? {
           cancellationRequest: {
@@ -136,10 +138,15 @@ export async function persistAdminBookingChanges(booking: CustomerBookingRecord)
     phoneVerifiedAt: booking.phoneVerifiedAt,
     otpMode: booking.otpMode,
   };
+  const cancellationReason =
+    (booking as CustomerBookingRecord & { cancellationReason?: string }).cancellationReason?.trim() ||
+    booking.cancellationRequest?.reason?.trim() ||
+    "";
   const { data: updatedRow, error } = await supabase
     .from("bookings")
     .update({
       status: booking.status,
+      ...(cancellationReason ? { cancellation_reason: cancellationReason } : {}),
       payment_status: booking.paymentStatus ?? "advance_pending",
       total_amount: booking.totalAmount ?? 0,
       advance_amount: booking.advanceAmount ?? 0,

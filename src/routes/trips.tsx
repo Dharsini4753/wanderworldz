@@ -11,6 +11,7 @@ import {
   Trash2,
   Users,
   X,
+  XCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -122,6 +123,7 @@ function Trips() {
   const [references, setReferences] = useState<Record<string, string>>({});
   const [cancelingBookingId, setCancelingBookingId] = useState<string | null>(null);
   const [cancellationReason, setCancellationReason] = useState("");
+  const [cancellationReasonError, setCancellationReasonError] = useState("");
   const [cancellationConfirmed, setCancellationConfirmed] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
 
@@ -326,7 +328,13 @@ function Trips() {
   };
 
   const submitCancellationRequest = async (booking: CustomerBookingRecord) => {
-    if (!cancellationReason.trim() || !cancellationConfirmed) return;
+    const trimmedReason = cancellationReason.trim();
+    if (trimmedReason.length < 10) {
+      setCancellationReasonError("Please enter a cancellation reason of at least 10 characters.");
+      return;
+    }
+    if (!cancellationConfirmed) return;
+    setCancellationReasonError("");
     const daysBeforeTravel = getDaysBeforeTravel(booking.date);
     if (daysBeforeTravel < 0 || booking.status === "Cancelled") return;
     const refund = calculateCancellationRefund({
@@ -339,7 +347,7 @@ function Trips() {
     const requestedAt = new Date().toISOString();
     try {
       await submitBookingCancellation(booking, {
-        reason: cancellationReason.trim(),
+        reason: trimmedReason,
         daysBeforeTravel,
         ...refund,
       });
@@ -355,6 +363,7 @@ function Trips() {
     });
     setCancelingBookingId(null);
     setCancellationReason("");
+    setCancellationReasonError("");
     setCancellationConfirmed(false);
     toast.success("Cancellation request sent to WanderWorld.");
   };
@@ -382,6 +391,12 @@ function Trips() {
         })
       : null;
   const unreadQuoteCount = bookings.filter((booking) => booking.quote?.hasUnread).length;
+  const cancelledBookings = bookings.filter(
+    (booking) =>
+      booking.status === "Cancelled" ||
+      adminFollowUps[booking.id]?.status === "Cancelled" ||
+      booking.cancellationRequest?.status === "approved",
+  );
 
   const visible = trips.filter((trip) => filter === "all" || trip.status === filter);
   const visited = trips.filter((trip) => trip.status === "visited");
@@ -584,6 +599,39 @@ function Trips() {
         <p role="status" className="mb-5 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-bold text-red-900">
           {unreadQuoteCount} New Quote Message{unreadQuoteCount === 1 ? "" : "s"} from Wanderworldz
         </p>
+      )}
+      {cancelledBookings.length > 0 && (
+        <div
+          role="alert"
+          className="mb-5 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-4 text-rose-950"
+        >
+          <div className="flex items-start gap-3">
+            <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold">
+                {cancelledBookings.length === 1
+                  ? "A booking has been cancelled"
+                  : `${cancelledBookings.length} bookings have been cancelled`}
+              </p>
+              <ul className="mt-1.5 space-y-1 text-xs text-rose-900">
+                {cancelledBookings.map((booking) => {
+                  const reason =
+                    (booking as CustomerBookingRecord & { cancellationReason?: string }).cancellationReason?.trim() ||
+                    booking.cancellationRequest?.reason?.trim() ||
+                    "Cancelled by WanderWorld";
+                  return (
+                    <li key={booking.id}>
+                      <strong>{booking.destination}</strong> ({booking.id} · {formatDate(booking.date)}): {reason}
+                      {booking.cancellationRequest && booking.cancellationRequest.refundAmount > 0
+                        ? ` · Refund: ${money(booking.cancellationRequest.refundAmount)}`
+                        : ""}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
+        </div>
       )}
       {bookingError && (
         <p role="alert" className="mb-5 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
@@ -879,10 +927,18 @@ function Trips() {
                     Payment submitted, waiting for verification.
                   </p>
                 )}
-                {cancellation && (
+                {cancellation ? (
                   <p className="rounded-xl bg-muted p-3 text-sm">
                     Cancellation {cancellation.status} · {cancellation.daysBeforeTravel} days before
                     travel · Refund amount: {money(cancellation.refundAmount)}
+                    {cancellation.reason ? ` · Reason: ${cancellation.reason}` : ""}
+                  </p>
+                ) : booking.status === "Cancelled" && (
+                  <p className="rounded-xl bg-rose-50 p-3 text-sm font-medium text-rose-900">
+                    Booking cancelled
+                    {(booking as CustomerBookingRecord & { cancellationReason?: string }).cancellationReason
+                      ? ` · Reason: ${(booking as CustomerBookingRecord & { cancellationReason?: string }).cancellationReason}`
+                      : ""}
                   </p>
                 )}
                 {canRequestCancellation && (
@@ -891,6 +947,7 @@ function Trips() {
                     onClick={() => {
                       setCancelingBookingId(booking.id);
                       setCancellationReason("");
+                      setCancellationReasonError("");
                       setCancellationConfirmed(false);
                     }}
                     className="justify-self-start rounded-xl border border-border px-4 py-2.5 text-sm font-semibold transition hover:border-destructive hover:text-destructive"
@@ -1221,13 +1278,30 @@ function Trips() {
               )}
             </div>
             <label className="block">
-              <span className="mb-1.5 block text-sm font-semibold">Reason for cancellation</span>
+              <span className="mb-1.5 block text-sm font-semibold">
+                Reason for cancellation <span className="text-destructive">*</span>
+              </span>
               <textarea
                 required
+                minLength={10}
                 value={cancellationReason}
-                onChange={(event) => setCancellationReason(event.target.value)}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setCancellationReason(next);
+                  if (next.trim().length >= 10) setCancellationReasonError("");
+                }}
+                placeholder="Please provide a reason (at least 10 characters)..."
+                aria-describedby="cancellation-reason-hint"
                 className="min-h-24 w-full rounded-xl border border-border bg-background p-3 text-sm"
               />
+              <span id="cancellation-reason-hint" className="mt-1 block text-xs text-muted-foreground">
+                Minimum 10 characters required ({cancellationReason.trim().length}/10)
+              </span>
+              {cancellationReasonError && (
+                <p role="alert" className="mt-1 text-xs font-semibold text-destructive">
+                  {cancellationReasonError}
+                </p>
+              )}
             </label>
             <label className="flex items-start gap-2 text-sm">
               <input
@@ -1249,7 +1323,7 @@ function Trips() {
               </button>
               <button
                 type="submit"
-                disabled={!cancellationReason.trim() || !cancellationConfirmed}
+                disabled={cancellationReason.trim().length < 10 || !cancellationConfirmed}
                 className="rounded-xl bg-destructive px-4 py-2.5 text-sm font-semibold text-destructive-foreground disabled:opacity-50"
               >
                 Submit request

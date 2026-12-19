@@ -3,6 +3,8 @@ export const ADMIN_TAB_IDS = [
   "explore",
   "packages",
   "destinations",
+  "new-bookings",
+  "confirmed-trips",
   "bookings",
   "cancelled-bookings",
   "customer-details",

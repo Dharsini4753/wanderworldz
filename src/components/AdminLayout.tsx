@@ -28,6 +28,7 @@ interface AdminLayoutProps {
   onLogout: () => void;
   theme: "light" | "dark";
   pendingBookingCount: number;
+  confirmedBookingCount?: number;
   completedBookingCount?: number;
   cancelledBookingCount?: number;
   upcomingReminderCount?: number;
@@ -37,7 +38,8 @@ interface AdminLayoutProps {
 
 const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "bookings", label: "Customer Bookings", icon: CalendarCheck },
+  { id: "new-bookings", label: "New Bookings", icon: CalendarCheck },
+  { id: "confirmed-trips", label: "Confirmed Trips", icon: CalendarClock },
   { id: "cancelled-bookings", label: "Cancelled Bookings", icon: XCircle },
   { id: "customer-details", label: "Completed Tours", icon: FolderCheck },
   { id: "customers", label: "Customers", icon: ContactRound },
@@ -55,6 +57,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   onLogout,
   theme,
   pendingBookingCount,
+  confirmedBookingCount = 0,
   completedBookingCount = 0,
   cancelledBookingCount = 0,
   upcomingReminderCount = 0,
@@ -64,8 +67,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const [mobileOpen, setMobileOpen] = useState(false);
   const { userProfile } = useWander();
   const { settings } = useAdminSettings();
+  const normalizedTab = activeTab === "bookings" ? "new-bookings" : activeTab;
   const currentPage =
-    pageTitle || NAV_ITEMS.find((item) => item.id === activeTab)?.label || "Dashboard";
+    pageTitle || NAV_ITEMS.find((item) => item.id === normalizedTab)?.label || "Dashboard";
   const accountName = settings.adminName?.trim() || userProfile.name || "Dharsini";
   const initials = accountName.trim().charAt(0).toUpperCase() || "W";
 
@@ -78,7 +82,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
     <nav aria-label="Admin operations" className={mobile ? "space-y-1" : "space-y-1.5"}>
       {NAV_ITEMS.map((item) => {
         const Icon = item.icon;
-        const isActive = activeTab === item.id;
+        const isActive = normalizedTab === item.id;
         return (
           <button
             key={item.id}
@@ -95,17 +99,9 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
               className={`h-[18px] w-[18px] shrink-0 ${isActive ? "text-[#142B3B]" : "text-[#C5A46D]"}`}
             />
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.id === "bookings" && upcomingReminderCount > 0 && (
+            {item.id === "new-bookings" && pendingBookingCount > 0 && (
               <span
-                aria-label={`${upcomingReminderCount} trip${upcomingReminderCount === 1 ? "" : "s"} starting within 3 days`}
-                className="min-w-5 rounded-full bg-amber-300 px-1.5 py-0.5 text-center text-[10px] font-bold text-[#142B3B]"
-              >
-                {upcomingReminderCount} soon
-              </span>
-            )}
-            {item.id === "bookings" && pendingBookingCount > 0 && (
-              <span
-                aria-label={`${pendingBookingCount} pending follow-up${pendingBookingCount === 1 ? "" : "s"}`}
+                aria-label={`${pendingBookingCount} new booking${pendingBookingCount === 1 ? "" : "s"}`}
                 aria-live="polite"
                 aria-atomic="true"
                 className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold ${
@@ -113,6 +109,24 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 }`}
               >
                 {pendingBookingCount}
+              </span>
+            )}
+            {item.id === "confirmed-trips" && upcomingReminderCount > 0 && (
+              <span
+                aria-label={`${upcomingReminderCount} confirmed trip${upcomingReminderCount === 1 ? "" : "s"} starting within 3 days`}
+                className="min-w-5 rounded-full bg-amber-300 px-1.5 py-0.5 text-center text-[10px] font-bold text-[#142B3B]"
+              >
+                {upcomingReminderCount} soon
+              </span>
+            )}
+            {item.id === "confirmed-trips" && confirmedBookingCount > 0 && (
+              <span
+                aria-label={`${confirmedBookingCount} confirmed trip${confirmedBookingCount === 1 ? "" : "s"}`}
+                className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold ${
+                  isActive ? "bg-[#142B3B]/10 text-[#142B3B]" : "bg-emerald-400/20 text-emerald-200"
+                }`}
+              >
+                {confirmedBookingCount}
               </span>
             )}
             {item.id === "customer-details" && completedBookingCount > 0 && (
@@ -246,7 +260,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
             {upcomingReminderCount > 0 && (
               <button
                 type="button"
-                onClick={() => handleNavigation("bookings")}
+                onClick={() => handleNavigation("confirmed-trips")}
                 aria-label={`${upcomingReminderCount} upcoming trip reminder${upcomingReminderCount === 1 ? "" : "s"}`}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#C5A46D] bg-[#142B3B] px-3 py-1.5 text-xs font-bold text-[#E4C98F] shadow-sm transition hover:bg-[#1E3B50]"
               >
