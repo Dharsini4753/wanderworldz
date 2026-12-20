@@ -79,6 +79,56 @@ const formatDate = (date: string) =>
     year: "numeric",
   });
 
+/** Cancellation notices the customer has already acknowledged with OK. */
+const DISMISSED_CANCEL_ALERTS_KEY = "wwz_dismissed_cancel_alerts";
+
+function readDismissedCancelAlerts(): string[] {
+  if (typeof window === "undefined" || typeof window.localStorage?.getItem !== "function") {
+    return [];
+  }
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_CANCEL_ALERTS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The trip ends on its last day, not on its travel date. */
+function bookingTripEnd(booking: CustomerBookingRecord): Date | null {
+  if (!booking.date) return null;
+  const start = new Date(`${booking.date}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return null;
+
+  const { tripDays, nights } = booking as CustomerBookingRecord & {
+    tripDays?: number;
+    nights?: number;
+  };
+  const length =
+    typeof tripDays === "number" && tripDays > 0
+      ? tripDays
+      : typeof nights === "number" && nights > 0
+        ? nights + 1
+        : 1;
+
+  const end = new Date(start);
+  end.setDate(end.getDate() + length - 1);
+  end.setHours(23, 59, 59, 999);
+  return end;
+}
+
+/** Completed by status, or simply because the last day of the trip is over. */
+function isTripCompleted(booking: CustomerBookingRecord, now: Date = new Date()): boolean {
+  if (booking.status === "Cancelled") return false;
+  if (booking.status === "Completed") return true;
+  const end = bookingTripEnd(booking);
+  return end !== null && end.getTime() < now.getTime();
+}
+
 function Trips() {
   const [filter, setFilter] = useState<"all" | TripStatus>("all");
   const [editing, setEditing] = useState<string | null>(null);
@@ -126,6 +176,7 @@ function Trips() {
   const [cancellationReasonError, setCancellationReasonError] = useState("");
   const [cancellationConfirmed, setCancellationConfirmed] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [dismissedCancelAlerts, setDismissedCancelAlerts] = useState<string[]>([]);
 
   const {
     trips: stateTrips,
@@ -296,6 +347,21 @@ function Trips() {
     return () => media.removeEventListener("change", update);
   }, []);
 
+  // Read after mount so prerendering never touches storage.
+  useEffect(() => {
+    setDismissedCancelAlerts(readDismissedCancelAlerts());
+  }, []);
+
+  const dismissCancelAlerts = (bookingIds: string[]) => {
+    const next = Array.from(new Set([...dismissedCancelAlerts, ...bookingIds]));
+    setDismissedCancelAlerts(next);
+    try {
+      window.localStorage.setItem(DISMISSED_CANCEL_ALERTS_KEY, JSON.stringify(next));
+    } catch {
+      // A blocked or full storage must not stop the notice from hiding today.
+    }
+  };
+
   const submitAdvanceReference = async (booking: CustomerBookingRecord) => {
     const reference = references[booking.id]?.trim();
     if (!reference) {
@@ -397,6 +463,14 @@ function Trips() {
       adminFollowUps[booking.id]?.status === "Cancelled" ||
       booking.cancellationRequest?.status === "approved",
   );
+  const undismissedCancellations = cancelledBookings.filter(
+    (booking) => !dismissedCancelAlerts.includes(booking.id),
+  );
+  const destinationFacts = useMemo(() => {
+    const byName = new Map<string, { country: string }>();
+    for (const item of destinations) byName.set(item.name, { country: item.country });
+    return byName;
+  }, []);
 
   const visible = trips.filter((trip) => filter === "all" || trip.status === filter);
   const visited = trips.filter((trip) => trip.status === "visited");
@@ -600,7 +674,7 @@ function Trips() {
           {unreadQuoteCount} New Quote Message{unreadQuoteCount === 1 ? "" : "s"} from Wanderworldz
         </p>
       )}
-      {cancelledBookings.length > 0 && (
+      {undismissedCancellations.length > 0 && (
         <div
           role="alert"
           className="mb-5 rounded-2xl border border-rose-300 bg-rose-50 px-4 py-4 text-rose-950"
@@ -609,12 +683,12 @@ function Trips() {
             <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold">
-                {cancelledBookings.length === 1
+                {undismissedCancellations.length === 1
                   ? "A booking has been cancelled"
-                  : `${cancelledBookings.length} bookings have been cancelled`}
+                  : `${undismissedCancellations.length} bookings have been cancelled`}
               </p>
               <ul className="mt-1.5 space-y-1 text-xs text-rose-900">
-                {cancelledBookings.map((booking) => {
+                {undismissedCancellations.map((booking) => {
                   const reason =
                     (booking as CustomerBookingRecord & { cancellationReason?: string }).cancellationReason?.trim() ||
                     booking.cancellationRequest?.reason?.trim() ||
@@ -630,6 +704,13 @@ function Trips() {
                 })}
               </ul>
             </div>
+            <button
+              type="button"
+              onClick={() => dismissCancelAlerts(undismissedCancellations.map((booking) => booking.id))}
+              className="shrink-0 rounded-lg border border-rose-400 bg-white px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide text-rose-900 transition hover:bg-rose-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-rose-700"
+            >
+              OK
+            </button>
           </div>
         </div>
       )}
@@ -677,6 +758,64 @@ function Trips() {
               booking.quote?.advanceAmount ?? booking.advanceAmount ?? 0,
               "INR",
             );
+
+            // A finished trip needs no payment panel, quote review or
+            // cancellation controls, so it collapses to one compact row.
+            if (isTripCompleted(booking)) {
+              const country = destinationFacts.get(booking.destination)?.country;
+              const paidAmount =
+                paymentStatus === "fully_paid"
+                  ? (booking.quote?.totalAmount ?? booking.totalAmount ?? null)
+                  : paymentStatus === "advance_received"
+                    ? (booking.quote?.advanceAmount ?? booking.advanceAmount ?? null)
+                    : null;
+              const paidCaption =
+                paymentStatus === "advance_received" ? "Advance paid" : "Total paid";
+
+              return (
+                <article
+                  key={booking.id}
+                  className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border border-border bg-card px-4 py-3.5 shadow-card sm:px-5"
+                >
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-900">
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Trip completed
+                  </span>
+                  <h3 className="min-w-0 flex-1 truncate font-display text-lg leading-tight">
+                    {booking.destination}
+                    {country && (
+                      <span className="ml-2 text-xs text-muted-foreground">{country}</span>
+                    )}
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <CalendarDays className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                      <span className="sr-only">Travel date</span>
+                      {formatDate(booking.date)}
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <Users className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                      <span className="sr-only">Guests</span>
+                      {booking.guests} {booking.guests === 1 ? "guest" : "guests"}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                      {paidCaption}
+                    </p>
+                    <p className="text-sm font-semibold tabular-nums">
+                      {typeof paidAmount === "number" ? money(paidAmount) : "Not recorded"}
+                    </p>
+                  </div>
+                  <Link
+                    to="/reviews"
+                    className="shrink-0 rounded-full border border-accent/50 px-3.5 py-1.5 text-xs font-semibold text-accent transition hover:bg-accent hover:text-accent-foreground"
+                  >
+                    Leave a review
+                  </Link>
+                </article>
+              );
+            }
 
             return (
               <article
