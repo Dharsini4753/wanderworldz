@@ -129,6 +129,20 @@ function isTripCompleted(booking: CustomerBookingRecord, now: Date = new Date())
   return end !== null && end.getTime() < now.getTime();
 }
 
+/** Money already received, shared by the completed and cancelled summary cards. */
+function paidAmountFor(
+  booking: CustomerBookingRecord,
+  paymentStatus: ReturnType<typeof getPaymentStatus>,
+): number | null {
+  if (paymentStatus === "fully_paid") {
+    return booking.quote?.totalAmount ?? booking.totalAmount ?? null;
+  }
+  if (paymentStatus === "advance_received") {
+    return booking.quote?.advanceAmount ?? booking.advanceAmount ?? null;
+  }
+  return null;
+}
+
 function Trips() {
   const [filter, setFilter] = useState<"all" | TripStatus>("all");
   const [editing, setEditing] = useState<string | null>(null);
@@ -763,12 +777,7 @@ function Trips() {
             // cancellation controls, so it collapses to one compact row.
             if (isTripCompleted(booking)) {
               const country = destinationFacts.get(booking.destination)?.country;
-              const paidAmount =
-                paymentStatus === "fully_paid"
-                  ? (booking.quote?.totalAmount ?? booking.totalAmount ?? null)
-                  : paymentStatus === "advance_received"
-                    ? (booking.quote?.advanceAmount ?? booking.advanceAmount ?? null)
-                    : null;
+              const paidAmount = paidAmountFor(booking, paymentStatus);
               const paidCaption =
                 paymentStatus === "advance_received" ? "Advance paid" : "Total paid";
 
@@ -817,6 +826,77 @@ function Trips() {
               );
             }
 
+            // A cancelled trip keeps only what explains it: the reason and what
+            // is owed back, with no payment panel or cancellation controls left.
+            if (booking.status === "Cancelled") {
+              const country = destinationFacts.get(booking.destination)?.country;
+              const cancellationRequest = booking.cancellationRequest;
+              const reason =
+                (booking as CustomerBookingRecord & { cancellationReason?: string }).cancellationReason?.trim() ||
+                cancellationRequest?.reason?.trim() ||
+                "Cancelled by WanderWorld";
+              const paidAmount = paidAmountFor(booking, paymentStatus);
+              const refundAmount = cancellationRequest?.refundAmount ?? 0;
+              const moneyCaption =
+                refundAmount > 0 ? "Refund" : paidAmount !== null ? "Paid" : "Payment";
+              const moneyValue =
+                refundAmount > 0
+                  ? money(refundAmount)
+                  : paidAmount !== null
+                    ? money(paidAmount)
+                    : "None recorded";
+              const refundStage = cancellationRequest?.status?.replaceAll("_", " ");
+
+              return (
+                <article
+                  key={booking.id}
+                  className="overflow-hidden rounded-2xl border border-rose-200 bg-card shadow-card"
+                >
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3.5 sm:px-5">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-rose-900">
+                      <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                      Trip cancelled
+                    </span>
+                    <h3 className="min-w-0 flex-1 truncate font-display text-lg leading-tight">
+                      {booking.destination}
+                      {country && (
+                        <span className="ml-2 text-xs text-muted-foreground">{country}</span>
+                      )}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1.5">
+                        <CalendarDays className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                        <span className="sr-only">Travel date</span>
+                        {formatDate(booking.date)}
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        <Users className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                        <span className="sr-only">Guests</span>
+                        {booking.guests} {booking.guests === 1 ? "guest" : "guests"}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">
+                        {moneyCaption}
+                      </p>
+                      <p className="text-sm font-semibold tabular-nums">
+                        {moneyValue}
+                        {refundStage && (
+                          <span className="ml-1.5 text-[10px] font-medium normal-case text-muted-foreground">
+                            {refundStage}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="border-t border-rose-200/70 bg-rose-50/60 px-4 py-2.5 text-xs leading-relaxed text-rose-950 sm:px-5">
+                    <span className="font-semibold">Cancellation reason: </span>
+                    {reason}
+                  </p>
+                </article>
+              );
+            }
+
             return (
               <article
                 key={booking.id}
@@ -828,8 +908,8 @@ function Trips() {
                     <h3 className="mt-1 font-display text-xl">{booking.destination}</h3>
                     <p className="mt-1 text-sm text-muted-foreground">{booking.packageTitle}</p>
                   </div>
-                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${booking.status === "Cancelled" ? "bg-red-100 text-red-900" : booking.status === "Completed" ? "bg-emerald-100 text-emerald-900" : "bg-accent/10 text-accent"}`}>
-                    {booking.status === "Cancelled"
+                  <span className={`rounded-full px-3 py-1 text-xs font-semibold ${(booking.status as string) === "Cancelled" ? "bg-red-100 text-red-900" : booking.status === "Completed" ? "bg-emerald-100 text-emerald-900" : "bg-accent/10 text-accent"}`}>
+                    {(booking.status as string) === "Cancelled"
                       ? "Cancelled"
                       : booking.status === "Completed"
                         ? "Completed"
@@ -1072,7 +1152,7 @@ function Trips() {
                     travel · Refund amount: {money(cancellation.refundAmount)}
                     {cancellation.reason ? ` · Reason: ${cancellation.reason}` : ""}
                   </p>
-                ) : booking.status === "Cancelled" && (
+                ) : (booking.status as string) === "Cancelled" && (
                   <p className="rounded-xl bg-rose-50 p-3 text-sm font-medium text-rose-900">
                     Booking cancelled
                     {(booking as CustomerBookingRecord & { cancellationReason?: string }).cancellationReason
