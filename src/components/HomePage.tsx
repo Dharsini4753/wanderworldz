@@ -129,13 +129,36 @@ export function HomePage() {
     [activeVibeBio],
   );
 
+  // The catalog is a lighter copy of the destination list and its photo field
+  // can be empty or a shared placeholder, which made every recommended card
+  // show the same picture. Each recommendation therefore takes the verified
+  // photo of its own destination, matched on the id it already carries.
+  const recommendedDestinations = useMemo(() => {
+    const imageById = new Map<string, string>();
+    for (const item of destinationCatalog) {
+      const image = item.image?.trim();
+      if (image) imageById.set(item.id, image);
+    }
+    for (const item of destinations) {
+      const image = item.image?.trim();
+      if (image) imageById.set(item.id, image);
+    }
+    return vibeRecommendations.map((item) => {
+      const image = imageById.get(item.id);
+      return image && image !== item.image ? { ...item, image } : item;
+    });
+  }, [vibeRecommendations]);
+
   // The strip loops, so the list is repeated until one copy is wide enough to
   // carry the viewport and the wrap point is never visible.
   const stripCopies = Math.min(
     6,
     Math.max(2, Math.ceil(8 / Math.max(1, vibeRecommendations.length))),
   );
-  const stripDestinations = Array.from({ length: stripCopies }, () => vibeRecommendations).flat();
+  const stripDestinations = Array.from(
+    { length: stripCopies },
+    () => recommendedDestinations,
+  ).flat();
 
   const savedCount = favourites.length + savedExplorePlaces.length;
   const averageReviewRating =

@@ -20,6 +20,7 @@ import { WanderProvider } from "@/context/WanderContext";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { FavouritesDrawer } from "@/components/FavouritesDrawer";
 import { Toaster } from "@/components/ui/sonner";
+import { DemoAuthProvider } from "@/lib/demo-auth";
 
 function NotFoundComponent() {
   return (
@@ -161,17 +162,19 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <CurrencyProvider>
-        <TravelStateProvider>
-          <WanderProvider>
-            {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-            <Outlet />
-            <FavouritesDrawer />
-            <ClientOnly>{!isAdminApp && <WhatsAppButton />}</ClientOnly>
-            <Toaster position="bottom-left" richColors />
-          </WanderProvider>
-        </TravelStateProvider>
-      </CurrencyProvider>
+      <DemoAuthProvider>
+        <CurrencyProvider>
+          <TravelStateProvider>
+            <WanderProvider>
+              {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+              <Outlet />
+              <FavouritesDrawer />
+              <ClientOnly>{!isAdminApp && <WhatsAppButton />}</ClientOnly>
+              <Toaster position="bottom-left" richColors />
+            </WanderProvider>
+          </TravelStateProvider>
+        </CurrencyProvider>
+      </DemoAuthProvider>
     </QueryClientProvider>
   );
 }
