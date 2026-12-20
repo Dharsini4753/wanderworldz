@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { resolvePlacePhoto } from "@/lib/place-photo";
 
 export interface DestinationPhotoDetails {
@@ -21,10 +21,9 @@ function seedFrom(value: string): number {
 }
 
 /**
- * Placeholder art keyed on the destination id. Two destinations can never share
- * a photo through this path: the palette is derived from the id itself, so a
- * missing or broken image degrades to that destination's own colours instead of
- * one picture reused on every card.
+ * Last-resort art keyed on the destination id, used only when no photo could be
+ * resolved. Two destinations never share it: the palette comes from the id, so
+ * it reads as that destination's own placeholder instead of one reused picture.
  */
 function destinationFallbackPhoto(destination: DestinationPhotoDetails): string {
   const seed = seedFrom(destination.id || destination.name || "wanderworld");
@@ -75,37 +74,73 @@ export function DestinationPhoto({
     () => destinationFallbackPhoto(destination),
     [destination.id, destination.name],
   );
-  const primarySource = destination.image?.trim() || fallback;
+  const primaryImage = destination.image?.trim() ?? "";
 
-  const [source, setSource] = useState(primarySource);
-  const [lookupAttempted, setLookupAttempted] = useState(false);
+  const [source, setSource] = useState(primaryImage || fallback);
+  const [resolving, setResolving] = useState(false);
 
-  // Cards are reused while the strip re-renders, so a new destination prop has
-  // to reset the state or the previous destination's photo stays on screen.
+  // Only the newest lookup may touch the image, and the id guards against a
+  // result landing after the card has already been reused for another place.
+  const requestIdRef = useRef(0);
+  const lookupsRef = useRef(0);
+
+  const requestPlacePhoto = useCallback(
+    (rejectedSource: string) => {
+      lookupsRef.current += 1;
+      const requestId = requestIdRef.current + 1;
+      requestIdRef.current = requestId;
+      setResolving(true);
+
+      void resolvePlacePhoto(destination.name, destination.region, destination.country)
+        .then((photo) => {
+          if (requestId !== requestIdRef.current) return;
+          const url = photo?.url?.trim();
+          setSource(url && url !== rejectedSource ? url : fallback);
+        })
+        .catch((error: unknown) => {
+          if (requestId !== requestIdRef.current) return;
+          console.error("Destination photo lookup failed", error);
+          setSource(fallback);
+        })
+        .finally(() => {
+          if (requestId === requestIdRef.current) setResolving(false);
+        });
+    },
+    [destination.name, destination.region, destination.country, fallback],
+  );
+
+  /**
+   * The lookup runs on mount, not just on a failed request: a destination with no
+   * verified image would otherwise never fire `onError` and sat on the generated
+   * art forever. Cards that do have an image only look one up if it breaks.
+   */
   useEffect(() => {
-    setSource(destination.image?.trim() || fallback);
-    setLookupAttempted(false);
-  }, [destination.id, destination.image, fallback]);
+    // Each destination gets its own lookup budget, request slot and in-flight
+    // flag, so a discarded lookup cannot block this one from recovering.
+    lookupsRef.current = 0;
+    setResolving(false);
+    setSource(primaryImage || fallback);
+    if (primaryImage) return;
+
+    requestPlacePhoto(fallback);
+    return () => {
+      // Discard anything still in flight for the destination being replaced.
+      requestIdRef.current += 1;
+    };
+  }, [destination.id, primaryImage, fallback, requestPlacePhoto]);
 
   const handleError = () => {
     // The generated art is the end of the chain; retrying it would loop.
     if (source === fallback) return;
+    // A lookup is already on its way and will decide what to show.
+    if (resolving) return;
 
-    if (lookupAttempted) {
+    if (lookupsRef.current > 0) {
       setSource(fallback);
       return;
     }
 
-    setLookupAttempted(true);
-    void resolvePlacePhoto(destination.name, destination.region, destination.country)
-      .then((photo) => {
-        const url = photo?.url?.trim();
-        setSource(url && url !== source ? url : fallback);
-      })
-      .catch((error: unknown) => {
-        console.error("Destination photo lookup failed", error);
-        setSource(fallback);
-      });
+    requestPlacePhoto(source);
   };
 
   return (
