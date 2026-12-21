@@ -10,7 +10,6 @@ import {
 
 const MORE_LINKS = [
   ["/help", "Help"],
-  ["/contact", "Contact"],
   ["/credits", "Photo Credits"],
 ] as const;
 

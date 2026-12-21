@@ -244,6 +244,18 @@ export function HomePage() {
                 <span className="absolute -bottom-1 left-0 h-px w-0 bg-accent transition-all duration-300 group-hover:w-full" />
               </Link>
             ))}
+            <Link
+              to="/contact"
+              className="group relative whitespace-nowrap text-sm tracking-wide text-hero-foreground transition hover:text-hero-foreground"
+              activeProps={{
+                className:
+                  "group relative whitespace-nowrap text-sm tracking-wide text-accent font-semibold",
+              }}
+              activeOptions={{ exact: true }}
+            >
+              Contact
+              <span className="absolute -bottom-1 left-0 h-px w-0 bg-accent transition-all duration-300 group-hover:w-full" />
+            </Link>
             <MoreMenu className="group relative inline-flex items-center gap-1 whitespace-nowrap text-sm tracking-wide text-hero-foreground transition hover:text-hero-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent" />
           </div>
 
@@ -299,6 +311,18 @@ export function HomePage() {
                 {label}
               </Link>
             ))}
+            <Link
+              to="/contact"
+              onClick={() => setMenu(false)}
+              className="rounded-xl px-3 py-2.5 text-sm text-hero-foreground transition hover:bg-hero-foreground/10"
+              activeProps={{
+                className:
+                  "rounded-xl bg-hero-foreground/10 px-3 py-2.5 text-sm text-accent font-semibold",
+              }}
+              activeOptions={{ exact: true }}
+            >
+              Contact
+            </Link>
             <MoreMenu
               onNavigate={() => setMenu(false)}
               className="flex w-full items-center justify-start gap-1 rounded-xl px-3 py-2.5 text-sm text-hero-foreground transition hover:bg-hero-foreground/10 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
