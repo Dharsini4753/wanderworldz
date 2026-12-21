@@ -16,9 +16,8 @@ import {
   Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { categories, destinations, featuredDestinations, trending, gems, destinationCatalog, type Destination } from "@/data/travel";
+import { destinations, featuredDestinations, trending, gems, destinationCatalog, type Destination } from "@/data/travel";
 import { countries } from "@/data/places";
-import { BestTimeBadges } from "@/components/BestTime";
 import { CurrencySelect } from "@/components/CurrencySelect";
 import { DestinationPhoto } from "@/components/DestinationPhoto";
 import { MoreMenu } from "@/components/MoreMenu";
@@ -90,8 +89,6 @@ export function HomePage() {
   const [scrolled, setScrolled] = useState(false);
   const [query, setQuery] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [cat, setCat] = useState<string>("All");
-  const [isFiltering, setIsFiltering] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [poppingId, setPoppingId] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -173,15 +170,6 @@ export function HomePage() {
     return () => window.removeEventListener("scroll", on);
   }, []);
 
-  const list = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return featuredDestinations.filter(
-      (d) =>
-        (cat === "All" || d.category === cat) &&
-        (!q || `${d.name} ${d.country}`.toLowerCase().includes(q)),
-    );
-  }, [query, cat]);
-
   const suggestions = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
@@ -202,12 +190,6 @@ export function HomePage() {
     }
   };
 
-  const handleCategorySelect = (c: string) => {
-    setCat(c);
-    setIsFiltering(true);
-    setTimeout(() => setIsFiltering(false), 220);
-  };
-
   const handleHeroSearch = (e: React.FormEvent) => {
     e.preventDefault();
     setShowSuggestions(false);
@@ -218,7 +200,6 @@ export function HomePage() {
         to: "/destinations",
         search: {
           ...(query.trim() ? { q: query.trim() } : {}),
-          ...(cat !== "All" ? { category: cat } : {}),
         },
       });
     }, 280);
@@ -452,12 +433,12 @@ export function HomePage() {
           </form>
 
           <div className="mt-12 flex flex-wrap gap-8 text-hero-foreground sm:gap-10">
-            <a href="#destinations" className="group transition hover:text-accent">
+            <Link to="/destinations" className="group transition hover:text-accent">
               <div className="font-display text-3xl">{featuredDestinations.length}</div>
               <div className="text-xs uppercase tracking-widest text-hero-foreground transition group-hover:text-accent">
                 Featured destinations
               </div>
-            </a>
+            </Link>
             <Link to="/explore" className="group transition hover:text-accent">
               <div className="font-display text-3xl">{countries.length}</div>
               <div className="text-xs uppercase tracking-widest text-hero-foreground transition group-hover:text-accent">
@@ -520,190 +501,6 @@ export function HomePage() {
               Your travel vibe is saved with your booking. Destinations that match it are listed
               here.
             </p>
-          </div>
-        )}
-      </section>
-
-      {/* Categories */}
-      <section id="categories" className="mx-auto max-w-7xl scroll-mt-24 px-6 pt-24">
-        <SectionTitle eyebrow="Travel styles" title="Choose your kind of escape" />
-        <div className="mt-10 flex flex-wrap gap-3">
-          {categories.map((c) => (
-            <button
-              key={c}
-              type="button"
-              aria-pressed={cat === c}
-              onClick={() => handleCategorySelect(c)}
-              className={`rounded-full border px-6 py-3 text-sm font-medium transition-all hover:-translate-y-0.5 active:scale-95 ${
-                cat === c
-                  ? "border-primary bg-primary text-primary-foreground shadow-elegant"
-                  : "border-border bg-card hover:border-accent hover:text-accent"
-              }`}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Destinations */}
-      <section id="destinations" className="mx-auto max-w-7xl scroll-mt-24 px-6 py-20">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <SectionTitle eyebrow="Featured" title="Destinations of a lifetime" />
-          <label className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 transition focus-within:border-accent sm:w-72">
-            <Search className="h-4 w-4 text-muted-foreground" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter destinations"
-              aria-label="Filter destinations"
-              className="w-full bg-transparent text-sm outline-hidden"
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="Clear destination filter"
-                onClick={() => setQuery("")}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </label>
-        </div>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-          <p aria-live="polite">
-            {list.length} {list.length === 1 ? "destination" : "destinations"}
-            {cat !== "All" && ` in ${cat}`}
-          </p>
-          <Link
-            to="/destinations"
-            search={{
-              ...(cat !== "All" ? { category: cat } : {}),
-              ...(query.trim() ? { q: query.trim() } : {}),
-            }}
-            className="inline-flex items-center gap-1.5 font-semibold text-accent transition hover:underline"
-          >
-            Open full directory {cat !== "All" ? `(${cat})` : ""} <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-
-        {isFiltering ? (
-          <div className="mt-8 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, index) => (
-              <div
-                key={index}
-                className="overflow-hidden rounded-3xl bg-card shadow-card animate-pulse"
-              >
-                <div className="aspect-[4/5] bg-muted" />
-                <div className="p-5">
-                  <div className="h-4 w-28 rounded bg-muted" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : list.length === 0 ? (
-          <div className="mt-10 rounded-3xl border border-dashed border-border p-16 text-center animate-in fade-in">
-            <p className="font-display text-2xl">No destinations match.</p>
-            <button
-              type="button"
-              onClick={() => {
-                setQuery("");
-                setCat("All");
-              }}
-              className="mt-4 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground transition hover:scale-105"
-            >
-              Clear filters
-            </button>
-          </div>
-        ) : (
-          <div className="mt-8 grid gap-7 sm:grid-cols-2 lg:grid-cols-4">
-            {list.map((d) => {
-              const saved = favourites.includes(d.id);
-              return (
-                <article
-                  key={d.id}
-                  className="group relative overflow-hidden rounded-3xl bg-card shadow-card transition-all duration-500 hover:-translate-y-2 hover:shadow-elegant animate-fade-slide"
-                >
-                  <div className="relative aspect-[4/5] overflow-hidden">
-                    <Link
-                      to="/destinations/$id"
-                      params={{ id: d.id }}
-                      className="block h-full w-full"
-                    >
-                      {d.image ? (
-                        <img
-                          src={d.image}
-                          alt={`${d.name}, ${d.country}`}
-                          onError={(event) => event.currentTarget.remove()}
-                          loading="lazy"
-                          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
-                        />
-                      ) : (
-                        <div className="h-full w-full bg-gradient-to-br from-slate-200 to-slate-100" aria-label={`No verified photo for ${d.name}`} />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-card" />
-                    </Link>
-                    <button
-                      type="button"
-                      aria-label={`${saved ? "Remove" : "Save"} ${d.name}`}
-                      onClick={() => handleToggleFav(d.id, d.name)}
-                      className={`glass absolute right-4 top-4 rounded-full p-2.5 text-hero-foreground transition hover:scale-110 active:scale-95 ${
-                        poppingId === d.id ? "animate-heart-pop" : ""
-                      }`}
-                    >
-                      <Heart
-                        className={`h-4 w-4 transition-colors ${saved ? "text-accent" : ""}`}
-                        fill={saved ? "currentColor" : "none"}
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCategorySelect(d.category)}
-                      className="glass absolute left-4 top-4 rounded-full px-3 py-1 text-xs text-hero-foreground transition hover:border-accent hover:text-accent"
-                    >
-                      {d.category}
-                    </button>
-                    <BestTimeBadges destinationId={d.id} className="absolute left-4 top-12 z-10" />
-                    <Link
-                      to="/destinations/$id"
-                      params={{ id: d.id }}
-                      className="absolute inset-x-0 bottom-0 p-5 text-hero-foreground"
-                    >
-                      <div className="flex items-center gap-1 text-xs text-hero-foreground">
-                        <MapPin className="h-3 w-3" />
-                        {d.country}
-                      </div>
-                      <h3 className="font-display text-2xl">{d.name}</h3>
-                      <div className="mt-2 flex items-center justify-between text-sm">
-                        <span className="flex items-center gap-1">
-                          <Star className="h-4 w-4 text-accent" fill="currentColor" />
-                          {d.rating}
-                        </span>
-                        <span>{d.days} days</span>
-                      </div>
-                    </Link>
-                  </div>
-                  <div className="flex items-center justify-between px-5 py-4 text-sm font-semibold">
-                    <Link
-                      to="/plan"
-                      search={{ destination: d.id }}
-                      className="text-xs text-muted-foreground transition hover:text-accent"
-                    >
-                      Estimate cost
-                    </Link>
-                    <Link
-                      to="/destinations/$id"
-                      params={{ id: d.id }}
-                      className="inline-flex items-center gap-1.5 transition group-hover:text-accent"
-                    >
-                      View journey{" "}
-                      <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
-                    </Link>
-                  </div>
-                </article>
-              );
-            })}
           </div>
         )}
       </section>
